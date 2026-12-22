@@ -1,6 +1,7 @@
 import {PROP_CATEGORIES,PROP_PRESETS,normalizeProp,buildPropGeometry} from './prop-builder.js?v=0.9.0';
 import {CHARACTER_PRESETS,CHARACTER_LABELS,CHARACTER_DESCRIPTIONS,normalizeSpec,buildCharacterGeometry,BUILDING_PRESETS,normalizeBuilding,buildBuildingGeometry} from './character-builder.js?v=0.8.0';
 import * as T from 'three';
+import {TransformControls} from 'three/addons/controls/TransformControls.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
@@ -548,7 +549,7 @@ function setAsset(root,animations,name,demo=false,parts=null){
   
   $('clip').disabled=!clips.length&&!demo;
   $('motion-hint').textContent=demo?'10 движений + Ragdoll · гравитация и столкновение с полом':clips.length?'Доступные клипы из импортированного GLB':root.userData.buildingSpec?'Статичный архитектурный ассет · экспорт в метрах':root.userData.propSpec?'Статичный предмет окружения · экспорт в метрах':'У модели нет клипов. Добавь скелет и анимации в Blender; автоматического переноса движений пока нет.';
-  syncMaterial();buildExpressions();fit();rigState=makeRig(model,demo,holder.scale.y);setRigUI();$('rig-panel').hidden=!!(root.userData.buildingSpec||root.userData.propSpec);selectClip(0);msg((demo?'Готово · демонстрационный персонаж':'Импортировано: '+name)+(software?' · CPU-просмотр (упрощено)':''));
+  syncMaterial();buildExpressions();fit();rigState=makeRig(model,demo,holder.scale.y);setRigUI();$('rig-panel').hidden=!!(root.userData.buildingSpec||root.userData.propSpec);selectClip(0);partNewAsset();msg((demo?'Готово · демонстрационный персонаж':'Импортировано: '+name)+(software?' · CPU-просмотр (упрощено)':''));
 }
 function fit(){if(!model)return;if(ragdoll){setView('iso');return;}holder.position.set(0,0,0);holder.scale.setScalar(1);holder.updateMatrixWorld(true);const b=new T.Box3().setFromObject(model);if(b.isEmpty())return;const size=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3());const s=2.8/Math.max(size.x,size.y,size.z,.0001);holder.scale.setScalar(s);holder.position.set(-c.x*s,-b.min.y*s,-c.z*s);viewCenter.set(0,size.y*s*.51,0);frameRadius=Math.max(2.4,size.length()*s);setView('iso');}
 function setView(which){const dir={front:[0,.13,1],side:[1,.13,0],back:[0,.13,-1],iso:(model?.userData.buildingSpec||model?.userData.propSpec)?[.75,.65,1]:[.55,.22,1]}[which];const aspect=Math.max(.4,camera.aspect);let d=frameRadius*1.6/Math.min(1,aspect);camera.position.copy(viewCenter).add(new T.Vector3(...dir).normalize().multiplyScalar(d));controls.target.copy(viewCenter);controls.minDistance=frameRadius*.35;controls.maxDistance=frameRadius*7;controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===which))}
@@ -563,6 +564,7 @@ function setPlaying(value){
 }
 function configureLoop(){if(action){action.setLoop($('loop').getAttribute('aria-pressed')==='true'?T.LoopRepeat:T.LoopOnce,$('loop').getAttribute('aria-pressed')==='true'?Infinity:1);action.clampWhenFinished=true;}}
 function selectClip(i){
+  if($('parts-panel').open){$('parts-panel').open=false;partEditEnd();}
   leaveRagdoll();if(rigEditing&&i!=='ragdoll'&&rigState)for(const [n,q] of rigState.pose)n.quaternion.copy(q);rigEditing=false;
   if(action)action.stop();action=null;
   if(i==='ragdoll'&&!rigValidation(rigState)){
@@ -705,5 +707,171 @@ const presets={studio:['#60686c',0xffead5,3.8,0x99dbff,2.4,2.2],warm:['#756357',
 document.querySelectorAll('[data-light]').forEach(b=>b.onclick=()=>{const p=presets[b.dataset.light];scene.background.set(p[0]);floor.material.color.set(p[0]);$('background').value=p[0];key.color.setHex(p[1]);key.intensity=p[2];rim.color.setHex(p[3]);rim.intensity=p[4];hemi.intensity=p[5];document.querySelectorAll('[data-light]').forEach(x=>x.classList.toggle('active',x===b))});$('exposure').oninput=e=>{renderer.toneMappingExposure=+e.target.value;$('exposure-value').textContent=(+e.target.value).toFixed(2)};$('background').oninput=e=>{scene.background.set(e.target.value);floor.material.color.set(e.target.value)};
 view.addEventListener('dragover',e=>{e.preventDefault();view.style.outline='2px solid #d3b985'});view.addEventListener('dragleave',()=>view.style.outline='');view.addEventListener('drop',e=>{e.preventDefault();view.style.outline='';importFiles(e.dataTransfer.files)});
 new ResizeObserver(()=>{const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(model)setView('iso');}).observe(view);
-bindRigUI();bindCreator();bindBuilding();bindProps();loadDemo();$('loading').hidden=true;
-renderer.setAnimationLoop(()=>{let dt=Math.min(.05,clock.getDelta());if(isPlaying&&ragdoll){ragdoll.advance(dt*Number($('speed').value));if(ragdoll.time>=ragdoll.duration){if($('loop').getAttribute('aria-pressed')==='true')ragdoll.reset();else setPlaying(false)}updateTime()}else if(isPlaying&&action){mixer.update(dt);updateTime()}controls.update();renderer.render(scene,camera);drawRig()});
+
+// Mesh-level editing. Original hierarchy and animation targets remain intact.
+let part=null, partList=[], partRest=new WeakMap(), partUndo=[], partRedo=[], partSerial=0, partDrag=null;
+const partRay=new T.Raycaster(), partPointer=new T.Vector2();
+const partGizmo=software?null:new TransformControls(camera,renderer.domElement);
+const partBox=new T.BoxHelper(new T.Mesh(),0xf6d17b);partBox.visible=false;partBox.material.depthTest=false;partBox.renderOrder=10;scene.add(partBox);
+if(partGizmo){partGizmo.setSpace('local');partGizmo.setSize(.75);partGizmo.enabled=false;scene.add(partGizmo.getHelper());}
+const partAxes=['x','y','z'];
+const getTransform=n=>({p:n.position.toArray(),q:n.quaternion.toArray(),s:n.scale.toArray()});
+const setTransform=(n,t)=>{n.position.fromArray(t.p);n.quaternion.fromArray(t.q);n.scale.fromArray(t.s);n.updateMatrix();n.updateMatrixWorld(true)};
+function partProtected(n){
+ if(!n||n.isSkinnedMesh||n.children.length||Object.values(rigState?.map||{}).includes(n))return true;
+ return clips.some(c=>c.tracks.some(track=>{try{const p=T.PropertyBinding.parseTrackName(track.name);return T.PropertyBinding.findNode(model,p.nodeName)===n}catch{return true}}));
+}
+function partCanDelete(n){return !partProtected(n)&&(!clips.length||n.userData.forgeAdded===true)}
+function partHistory(){ $('part-undo').disabled=!partUndo.length;$('part-redo').disabled=!partRedo.length }
+function partRecord(entry){partUndo.push(entry);partRedo=[];if(partUndo.length>50)partUndo.shift();partHistory()}
+function partRefreshStats(){
+ let count=0;materials=[];model.traverse(o=>{if(!o.isMesh)return;count+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;for(const m of Array.isArray(o.material)?o.material:[o.material])if(m&&!materials.includes(m)){materials.push(m);if(!originals.has(m))originals.set(m,{color:m.color?.clone(),roughness:m.roughness,metalness:m.metalness})}});
+ const old=$('material').value;$('material').replaceChildren(...materials.map((m,i)=>new Option(m.name||'Материал '+(i+1),i)));$('material').value=+old<materials.length?old:'0';syncMaterial();$('triangles').textContent=Math.round(count).toLocaleString('ru');$('stats').textContent=Math.round(count).toLocaleString('ru')+' tris';$('materials').textContent=materials.length;
+}
+function partPopulate(){
+ partList=[];model?.traverse(o=>{if(o.isMesh&&o.geometry?.attributes.position){partList.push(o);if(!partRest.has(o))partRest.set(o,getTransform(o))}});
+ const query=$('part-search').value.toLowerCase().trim();
+ $('part-select').replaceChildren(...partList.map((o,i)=>({o,i,label:(o.name||o.material?.name||'Mesh')+' · '+(i+1)})).filter(({o,label})=>o===part||label.toLowerCase().includes(query)||(o.parent?.name||'').toLowerCase().includes(query)).map(({i,label})=>new Option(label,i)));
+ $('part-select').value=part?String(partList.indexOf(part)):'';
+}
+function partSyncMaterial(){
+ const m=part&&(Array.isArray(part.material)?part.material[+$('part-slot').value]:part.material);
+ $('part-color').disabled=!m?.color;if(m?.color)$('part-color').value='#'+m.color.getHexString();
+ for(const [id,k] of [['part-rough','roughness'],['part-metal','metalness'],['part-opacity','opacity']]){$(id).disabled=typeof m?.[k]!=='number';$(id).value=typeof m?.[k]==='number'?m[k]:''}
+ $('part-paint').disabled=!m;
+}
+function partLocalSize(n){
+ n.geometry.computeBoundingBox();n.updateWorldMatrix(true,false);const base=n.geometry.boundingBox.getSize(new T.Vector3()),w=n.matrixWorld.elements,scalar=100/holder.scale.x;
+ return [base.x*Math.hypot(w[0],w[1],w[2])*scalar,base.y*Math.hypot(w[4],w[5],w[6])*scalar,base.z*Math.hypot(w[8],w[9],w[10])*scalar];
+}
+function partApplySize(){
+ if(!part||partProtected(part))return;
+ const n=part,before=getTransform(n),base=partLocalSize(n);const values=partAxes.map(ax=>$('part-d'+ax).value);
+ if(values.some((v,i)=>base[i]>1e-8&&(v.trim()===''||!Number.isFinite(+v)||+v<=0||+v/base[i]>10000||+v/base[i]<.0001)))return msg('Укажи положительные размеры без чрезмерного изменения.',true);
+ for(let i=0;i<3;i++)if(base[i]>1e-8)n.scale[partAxes[i]]*=+values[i]/base[i];
+ n.updateMatrixWorld(true);const after=getTransform(n);partRecord({undo:()=>setTransform(n,before),redo:()=>setTransform(n,after),node:n});partSyncValues(false);msg('Размеры детали изменены в сантиметрах.');
+}
+
+function partSyncValues(syncMat=true){
+ if(!part)return;
+ for(const ax of partAxes){
+ $('part-p'+ax).value=Number(part.position[ax].toPrecision(7));$('part-r'+ax).value=Number(T.MathUtils.radToDeg(part.rotation[ax]).toFixed(3));$('part-s'+ax).value=Number(part.scale[ax].toPrecision(7));
+ }
+ const sz=new T.Box3().setFromObject(part,true).getSize(new T.Vector3()).divideScalar(holder.scale.x);
+ $('part-dimensions').textContent='Габарит по осям модели: '+sz.toArray().map(x=>Number(x.toPrecision(4))).join(' × ')+' м';
+ const locked=partProtected(part);
+ for(const id of ['part-apply','part-reset','part-mode',...partAxes.flatMap(ax=>['part-p'+ax,'part-r'+ax,'part-s'+ax])])$(id).disabled=locked;
+ $('part-duplicate').disabled=locked;$('part-delete').disabled=!partCanDelete(part);
+  const actual=partLocalSize(part);partAxes.forEach((ax,i)=>{const input=$('part-d'+ax);input.value=Number(actual[i].toPrecision(6));input.disabled=locked||actual[i]<1e-8});$('part-size').disabled=locked;
+ if(syncMat){const ms=Array.isArray(part.material)?part.material:[part.material];$('part-slot').replaceChildren(...ms.map((m,i)=>new Option(m?.name||'Слой '+(i+1),i)));partSyncMaterial()}
+ $('part-selected').textContent=(part.name||'Mesh')+' · '+(locked?'геометрия связана со скелетом/анимацией; доступен материал':'локальная трансформация');
+}
+function partSelect(n){
+ part=n||null;if(part)partPopulate();$('part-properties').hidden=!part;
+ $('part-selected').textContent=part?'':'Выбери деталь';
+ $('part-select').value=part?String(partList.indexOf(part)):'';
+ partGizmo?.detach();partBox.visible=!!part&&!software&&$('parts-panel').open;
+ if(part){partBox.setFromObject(part);partSyncValues();if(partGizmo&&$('parts-panel').open&&!partProtected(part)){partGizmo.enabled=true;partGizmo.attach(part)}}
+}
+function partNewAsset(){
+ partGizmo?.detach();partBox.visible=false;part=null;partList=[];partRest=new WeakMap();partUndo=[];partRedo=[];partSerial=0;$('part-search').value='';partHistory();partPopulate();partSelect(null);
+ if($('parts-panel').open) $('parts-panel').open=false;
+}
+function partEditBegin(){
+ if(!model)return;
+ rigPausePose();controls.autoRotate=false;$('spin').setAttribute('aria-pressed','false');
+ if(partGizmo)partGizmo.enabled=true;partPopulate();partSelect(part);
+}
+function partEditEnd(){partGizmo?.detach();if(partGizmo)partGizmo.enabled=false;partBox.visible=false;controls.enabled=true}
+function partAfterMutation(n){model.updateMatrixWorld(true);partRefreshStats();partPopulate();partSelect(n&&partList.includes(n)?n:null)}
+function partTransformApply(){
+ if(!part||partProtected(part))return;
+ const n=part,before=getTransform(n),p=[],r=[],s=[];
+ for(const a of partAxes){
+ const f=['p','r','s'].map(k=>$('part-'+k+a));if(f.some(x=>x.value.trim()===''||!Number.isFinite(+x.value)))return msg('Введи корректные числа.',true);
+ p.push(+f[0].value);r.push(T.MathUtils.degToRad(+f[1].value));s.push(+f[2].value);
+ }
+ if(s.some(v=>Math.abs(v)<.000001||Math.abs(v)>100000)||p.some(v=>Math.abs(v)>1000000))return msg('Масштаб не может быть нулевым; проверь диапазон.',true);
+ n.position.fromArray(p);n.rotation.set(...r,n.rotation.order);n.scale.fromArray(s);n.updateMatrixWorld(true);
+ const after=getTransform(n);partRecord({undo:()=>setTransform(n,before),redo:()=>setTransform(n,after),node:n});partSyncValues(false);msg('Трансформация детали изменена.');
+}
+function partTransformReset(){
+ if(!part||partProtected(part))return;
+ const n=part,before=getTransform(n),after=partRest.get(n);if(!after)return;setTransform(n,after);
+ partRecord({undo:()=>setTransform(n,before),redo:()=>setTransform(n,after),node:n});partSyncValues(false);
+}
+function partPaint(){
+ if(!part)return;const n=part,old=n.material,slot=+$('part-slot').value,m=Array.isArray(old)?old[slot]:old;if(!m)return;
+ const copy=m.clone();copy.name=(m.name||'Material')+' / '+(n.name||'Detail');
+ if(copy.color)copy.color.set($('part-color').value);
+ for(const [id,k] of [['part-rough','roughness'],['part-metal','metalness'],['part-opacity','opacity']]){
+ const value=$(id).value;if(typeof copy[k]==='number'&&value!==''&&Number.isFinite(+value))copy[k]=T.MathUtils.clamp(+value,0,1);
+ }
+ copy.transparent=copy.opacity<1||m.transparent;copy.depthWrite=copy.opacity>=1&&m.depthWrite;copy.needsUpdate=true;
+ const next=Array.isArray(old)?old.map((v,i)=>i===slot?copy:v):copy;n.material=next;
+ partRecord({undo:()=>n.material=old,redo:()=>n.material=next,node:n});partRefreshStats();partSyncValues();msg('Материал изменён независимо от остальных деталей.');
+}
+function partUnique(base){let name;do{name='Forge_'+base+'_'+(++partSerial)}while(model.getObjectByName(name));return name}
+function partAddNode(n,parent){
+ parent.add(n);n.userData.forgeAdded=true;partRest.set(n,getTransform(n));
+ partRecord({undo:()=>parent.remove(n),redo:()=>parent.add(n),node:n});partAfterMutation(n);
+}
+function partDuplicate(){
+ if(!part||partProtected(part))return;
+ const n=part.clone(false);n.geometry=part.geometry.clone();n.material=Array.isArray(part.material)?part.material.map(m=>m.clone()):part.material.clone();n.name=partUnique('Copy');
+ part.geometry.computeBoundingBox();const width=part.geometry.boundingBox.getSize(new T.Vector3()).x*Math.abs(part.scale.x);
+ n.position.x+=Math.max(width*.9,.001);partAddNode(n,part.parent);msg('Создана отдельная копия детали.');
+}
+function partDelete(){
+ if(!partCanDelete(part))return;
+ const n=part,parent=n.parent;if(partList.length<=1)return msg('Нельзя удалить последнюю деталь модели.',true);
+ const index=parent.children.indexOf(n);parent.remove(n);
+ partRecord({undo:()=>{parent.add(n);const i=parent.children.indexOf(n);parent.children.splice(i,1);parent.children.splice(index,0,n)},redo:()=>parent.remove(n),node:n});partAfterMutation(null);msg('Деталь удалена. Можно отменить.');
+}
+function partAddPrimitive(){
+ if(!model)return;
+ const type=$('part-primitive').value;
+ const geo={box:()=>new T.BoxGeometry(1,1,1),sphere:()=>new T.SphereGeometry(.5,32,20),cylinder:()=>new T.CylinderGeometry(.5,.5,1,32),cone:()=>new T.ConeGeometry(.5,1,32),torus:()=>new T.TorusGeometry(.36,.14,16,40),capsule:()=>new T.CapsuleGeometry(.25,.5,8,24)}[type]?.();
+ if(!geo)return;
+ const parent=part&&!part.isSkinnedMesh?part.parent:model;holder.updateMatrixWorld(true);
+ const box=new T.Box3().setFromObject(model),sz=box.getSize(new T.Vector3()),d=Math.max(sz.x,sz.y,sz.z,.1)*.18;
+ const worldPos=part?new T.Box3().setFromObject(part).getCenter(new T.Vector3()):box.getCenter(new T.Vector3());worldPos.x+=d*.85;
+ const n=new T.Mesh(geo,new T.MeshStandardMaterial({name:'Forge / New part',color:0xbac7c7,roughness:.65}));n.name=partUnique(type);n.castShadow=n.receiveShadow=true;
+ n.position.copy(parent.worldToLocal(worldPos));const ps=parent.getWorldScale(new T.Vector3());n.scale.set(d/Math.max(Math.abs(ps.x),1e-8),d/Math.max(Math.abs(ps.y),1e-8),d/Math.max(Math.abs(ps.z),1e-8));partAddNode(n,parent);msg('Добавлена новая 3D-деталь.');
+}
+function partDoHistory(forward){
+ const from=forward?partRedo:partUndo,to=forward?partUndo:partRedo,op=from.pop();if(!op)return;
+ (forward?op.redo:op.undo)();to.push(op);partHistory();partAfterMutation(op.node);
+}
+function partDraw(){
+ if(!part||!$('parts-panel').open)return;
+ if(!software){partBox.update();return}
+ const b=new T.Box3().setFromObject(part),ctx=renderer.ctx;if(!ctx||b.isEmpty())return;
+ const pts=[];for(let i=0;i<8;i++){const p=new T.Vector3(i&1?b.max.x:b.min.x,i&2?b.max.y:b.min.y,i&4?b.max.z:b.min.z).project(camera);pts.push([(p.x+1)*renderer.domElement.width/2,(1-p.y)*renderer.domElement.height/2])}
+ ctx.save();ctx.strokeStyle='#f6d17b';ctx.lineWidth=2;for(let i=0;i<8;i++)for(const bit of [1,2,4])if(!(i&bit)){ctx.beginPath();ctx.moveTo(...pts[i]);ctx.lineTo(...pts[i|bit]);ctx.stroke()}ctx.restore();
+}
+function bindPartEditor(){
+ $('parts-panel').addEventListener('toggle',()=>{$('parts-panel').open?partEditBegin():partEditEnd()});
+ $('part-search').oninput=partPopulate;$('part-select').onchange=e=>partSelect(partList[+e.target.value]);$('part-clear').onclick=()=>partSelect(null);
+ $('part-mode').onchange=e=>partGizmo?.setMode(e.target.value);
+ $('part-size').onclick=partApplySize;$('part-apply').onclick=partTransformApply;$('part-reset').onclick=partTransformReset;$('part-slot').onchange=partSyncMaterial;$('part-paint').onclick=partPaint;
+ $('part-undo').onclick=()=>partDoHistory(false);$('part-redo').onclick=()=>partDoHistory(true);$('part-duplicate').onclick=partDuplicate;$('part-delete').onclick=partDelete;$('part-add').onclick=partAddPrimitive;
+ if(partGizmo){
+ partGizmo.addEventListener('dragging-changed',e=>controls.enabled=!e.value);
+ partGizmo.addEventListener('mouseDown',()=>{if(part)partDrag={node:part,before:getTransform(part)}});
+ partGizmo.addEventListener('objectChange',()=>partSyncValues(false));
+ partGizmo.addEventListener('mouseUp',()=>{if(partDrag){const {node,before}=partDrag;let after=getTransform(node);if(after.s.some(v=>!Number.isFinite(v)||Math.abs(v)<.000001||Math.abs(v)>100000)||after.p.some(v=>!Number.isFinite(v)||Math.abs(v)>1000000)){setTransform(node,before);after=before;partSyncValues(false);msg('Недопустимый масштаб или координаты.',true)}if(JSON.stringify(before)!==JSON.stringify(after))partRecord({undo:()=>setTransform(node,before),redo:()=>setTransform(node,after),node});partDrag=null}});
+ }
+ let pointerStart=null;
+ const canvas=renderer.domElement;
+ canvas.addEventListener('pointerdown',e=>{pointerStart={x:e.clientX,y:e.clientY,gizmo:!!partGizmo?.axis};});
+ canvas.addEventListener('pointerup',e=>{
+ if(!$('parts-panel').open||!pointerStart||pointerStart.gizmo||partGizmo?.dragging||Math.hypot(e.clientX-pointerStart.x,e.clientY-pointerStart.y)>6)return;
+ const rect=canvas.getBoundingClientRect();partPointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+ partRay.setFromCamera(partPointer,camera);const hit=partRay.intersectObjects(partList,false).find(x=>x.object.visible);if(hit)partSelect(hit.object);
+ });
+ document.addEventListener('keydown',e=>{if(!$('parts-panel').open||e.target.closest?.('input,select,textarea,button,dialog'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();partDoHistory(e.shiftKey)}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();partDoHistory(true)}});
+}
+
+bindPartEditor();bindRigUI();bindCreator();bindBuilding();bindProps();loadDemo();$('loading').hidden=true;
+renderer.setAnimationLoop(()=>{let dt=Math.min(.05,clock.getDelta());if(isPlaying&&ragdoll){ragdoll.advance(dt*Number($('speed').value));if(ragdoll.time>=ragdoll.duration){if($('loop').getAttribute('aria-pressed')==='true')ragdoll.reset();else setPlaying(false)}updateTime()}else if(isPlaying&&action){mixer.update(dt);updateTime()}controls.update();if(!software)partDraw();renderer.render(scene,camera);if(software)partDraw();drawRig()});
