@@ -1,4 +1,4 @@
-import {PROP_CATEGORIES,PROP_PRESETS,normalizeProp,buildPropGeometry} from './prop-builder.js?v=0.14.1';
+import {PROP_CATEGORIES,PROP_PRESETS,normalizeProp,buildPropGeometry} from './prop-builder.js?v=0.16.0';
 import {CHARACTER_PRESETS,CHARACTER_LABELS,CHARACTER_DESCRIPTIONS,normalizeSpec,buildCharacterGeometry,BUILDING_PRESETS,normalizeBuilding,buildBuildingGeometry} from './character-builder.js?v=0.8.0';
 import * as T from 'three';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
@@ -658,9 +658,9 @@ function bindBuilding(){
 
 
 let lastPropSpec={...PROP_PRESETS.bin},lastArmorySpec={...PROP_PRESETS.arm_ref01};
-const BLENDER_MODELS=new Set(['arm_ref01','arm_ref02','arm_ref03','arm_ref04','arm_ref05']);
+const BLENDER_MODELS=new Set(Array.from({length:54},(_,i)=>'arm_ref'+String(i+1).padStart(2,'0')));
 async function loadBlenderProp(spec){
- const path='./assets/armory/'+spec.type+'.glb?v=1';
+ const path='./assets/armory/'+spec.type+'.glb?v=2';
  const res=await fetch(path,{credentials:'same-origin'});if(!res.ok)throw Error('Файл Blender пока недоступен');
  const gltf=await new GLTFLoader().parseAsync(await res.arrayBuffer(),'');
  const root=gltf.scene;root.name=spec.name;root.scale.multiplyScalar(spec.scale);root.userData.propSpec={...spec,category:PROP_PRESETS[spec.type].category};root.userData.blenderArtwork=true;

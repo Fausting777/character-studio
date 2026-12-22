@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-for(let n=1;n<=5;n++){
+for(let n=1;n<=54;n++){
  const id='arm_ref'+String(n).padStart(2,'0');
  const b=await fs.readFile(new URL('./assets/armory/'+id+'.glb',import.meta.url));
  assert.equal(b.readUInt32LE(0),0x46546c67);assert.equal(b.readUInt32LE(4),2);
