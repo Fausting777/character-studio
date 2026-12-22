@@ -164,22 +164,159 @@ function buildSample(){
   return {root,clips:[idle,walk,run,sprint,jump,crouch,strafe,turn,wave,cheer],parts:{eyes,brows,mouth}};
 
 }
+
+// Ragdoll: fixed-step Verlet particles, rigid torso/head clusters, distance and
+// bend constraints, floor contacts and friction. Separate from animation clips.
+class DemoRagdoll {
+  constructor(root,floorY,scale){
+    this.root=root;this.floorY=floorY;this.gravity=9.81/Math.max(.01,scale);
+    this.dt=1/120;this.duration=6;this.time=0;this.carry=0;this.points=[];this.constraints=[];this.limbs=[];
+    root.updateMatrixWorld(true);
+    this.torso=root.getObjectByName('Torso');this.head=root.getObjectByName('Head');
+    this.rest=new Map();
+    for(const n of ['Torso','Head','ArmL','ArmR','ElbowL','ElbowR','LegL','LegR','KneeL','KneeR']){
+      const o=root.getObjectByName(n);this.rest.set(o,{pos:o.position.clone(),q:o.quaternion.clone()});
+    }
+    const v=(x,y,z)=>new T.Vector3(x,y,z);
+    const local=(o,p=new T.Vector3())=>root.worldToLocal(o.localToWorld(p.clone()));
+    const pt=(o,p,r,w)=>this.point(local(o,p),r,w);
+    const joint=(n,r,w)=>pt(root.getObjectByName(n),v(0,0,0),r,w);
+    this.hipL=joint('LegL',.13,.45);this.hipR=joint('LegR',.13,.45);
+    this.shoulderL=joint('ArmL',.13,.45);this.shoulderR=joint('ArmR',.13,.45);
+    this.neck=joint('Head',.22,.45);
+    const chest=pt(this.torso,v(0,.98,0),.48,.45);
+    const pack=pt(this.torso,v(0,1.12,-.36),.25,.45);
+    this.cluster([this.hipL,this.hipR,this.shoulderL,this.shoulderR,this.neck,chest,pack]);
+    this.hipRest=this.hipL.start.clone().add(this.hipR.start).multiplyScalar(.5);
+    this.headCenter=pt(this.head,v(0,.30,0),.59,.65);
+    this.face=pt(this.head,v(0,.08,.56),.22,.65);
+    const crest=pt(this.head,v(0,.88,0),.16,.65);
+    this.cluster([this.neck,this.headCenter,this.face,crest]);
+    // The rigid head shares a neck pivot with the torso.
+    this.headRestForward=this.face.start.clone().sub(this.neck.start);
+    this.headRestUp=this.headCenter.start.clone().sub(this.neck.start);
+    for(const side of ['L','R']){
+      const sign=side==='L'?-1:1;
+      for(const type of ['Arm','Leg']){
+        const top=root.getObjectByName(type+side),end=root.getObjectByName((type==='Arm'?'Elbow':'Knee')+side);
+        const first=type==='Arm'?this['shoulder'+side]:this['hip'+side];
+        const middle=joint(end.name,.125,1.1);
+        const tipLocal=type==='Arm'?v(sign*.13,-.24,.04):v(0,-.14,.13);
+        const tip=pt(end,tipLocal,type==='Arm'?.15:.145,1.35);
+        this.link(first,middle);this.link(middle,tip);
+        // Keep limb chains from folding completely in on themselves.
+        const min=Math.sqrt(first.start.distanceToSquared(middle.start)+middle.start.distanceToSquared(tip.start)-1.12*first.start.distanceTo(middle.start)*middle.start.distanceTo(tip.start));
+        this.link(first,tip,min,true);
+        this.limbs.push({top,end,first,middle,tip,tipLocal});
+      }
+    }
+    this.reset();
+  }
+  point(start,r,w){const p={start:start.clone(),p:start.clone(),prev:start.clone(),r,w};this.points.push(p);return p}
+  link(a,b,length=a.start.distanceTo(b.start),minimum=false){this.constraints.push({a,b,length,minimum})}
+  cluster(ps){for(let i=0;i<ps.length;i++)for(let j=i+1;j<ps.length;j++)this.link(ps[i],ps[j])}
+  reset(){
+    this.time=0;this.carry=0;
+    for(const q of this.points){
+      q.p.copy(q.start);q.p.y+=.36;
+      // Initial lateral impulse topples the character, not a prerecorded pose.
+      q.prev.copy(q.p).addScaledVector(new T.Vector3(-.2-q.start.y*.68,-.08,-.28),this.dt);
+    }
+    this.apply();
+  }
+  restore(){for(const [o,r] of this.rest){o.position.copy(r.pos);o.quaternion.copy(r.q)}this.root.updateMatrixWorld(true)}
+  tick(){
+    const delta=new T.Vector3();
+    for(const q of this.points){
+      delta.subVectors(q.p,q.prev).multiplyScalar(.992);
+      q.prev.copy(q.p);q.p.add(delta);q.p.y-=this.gravity*this.dt*this.dt;
+    }
+    for(let i=0;i<12;i++){
+      for(const {a,b,length,minimum} of this.constraints){
+        delta.subVectors(b.p,a.p);const len=delta.length();
+        if(len<1e-8||(minimum&&len>=length))continue;
+        delta.multiplyScalar((len-length)/(len*(a.w+b.w)));
+        a.p.addScaledVector(delta,a.w);b.p.addScaledVector(delta,-b.w);
+      }
+      for(const q of this.points)q.p.y=Math.max(q.p.y,this.floorY+q.r);
+    }
+    // Ground friction and low restitution, applied once per timestep.
+    for(const q of this.points)if(q.p.y<=this.floorY+q.r+.001){
+      q.prev.x=q.p.x+(q.prev.x-q.p.x)*.70;
+      q.prev.z=q.p.z+(q.prev.z-q.p.z)*.70;
+      if(q.prev.y>q.p.y)q.prev.y=q.p.y-(q.prev.y-q.p.y)*.06;
+    }
+    this.time+=this.dt;
+  }
+  advance(seconds){
+    this.carry+=Math.max(0,seconds);
+    while(this.carry+1e-8>=this.dt&&this.time<this.duration-1e-6){this.tick();this.carry-=this.dt}
+    if(this.time>=this.duration-1e-6){this.time=this.duration;this.carry=0}
+    this.apply();
+  }
+  seek(seconds){
+    const target=Math.round(T.MathUtils.clamp(seconds,0,this.duration)/this.dt)*this.dt;
+    if(target<this.time-1e-6)this.reset();
+    this.carry=0;this.advance(Math.max(0,target-this.time));
+  }
+  // Recover a rigid orientation from two perpendicular directions.
+  orientation(up,right){
+    const y=up.clone().normalize(),x=right.clone().addScaledVector(y,-right.dot(y)).normalize();
+    const z=new T.Vector3().crossVectors(x,y).normalize();x.crossVectors(y,z).normalize();
+    return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z));
+  }
+  aim(o,localVector,targetInRoot){
+    // Parent orientation is relative to model root, excluding preview transform.
+    let parentQ=new T.Quaternion();o.parent.getWorldQuaternion(parentQ);
+    const rootQ=new T.Quaternion();this.root.getWorldQuaternion(rootQ);
+    parentQ.premultiply(rootQ.invert());
+    const direction=targetInRoot.clone().normalize().applyQuaternion(parentQ.invert());
+    const rest=this.rest.get(o).q;
+    const base=localVector.clone().normalize().applyQuaternion(rest);
+    o.quaternion.copy(rest).premultiply(new T.Quaternion().setFromUnitVectors(base,direction));
+    o.updateMatrixWorld(true);
+  }
+  apply(){
+    const hip=this.hipL.p.clone().add(this.hipR.p).multiplyScalar(.5);
+    const shoulder=this.shoulderL.p.clone().add(this.shoulderR.p).multiplyScalar(.5);
+    const up=shoulder.sub(hip),right=this.hipR.p.clone().sub(this.hipL.p);
+    this.torso.quaternion.copy(this.orientation(up,right));
+    this.torso.position.copy(hip).sub(this.hipRest.clone().applyQuaternion(this.torso.quaternion));
+    this.torso.updateMatrixWorld(true);
+    const hu=this.headCenter.p.clone().sub(this.neck.p),hf=this.face.p.clone().sub(this.neck.p);
+    const hr=new T.Vector3().crossVectors(hu,hf);
+    const headQ=this.orientation(hu,hr);
+    this.head.quaternion.copy(this.torso.quaternion.clone().invert().multiply(headQ));
+    this.head.updateMatrixWorld(true);
+    for(const l of this.limbs){
+      this.aim(l.top,l.end.position,l.middle.p.clone().sub(l.first.p));
+      this.aim(l.end,l.tipLocal,l.tip.p.clone().sub(l.middle.p));
+    }
+    this.root.updateMatrixWorld(true);
+  }
+}
+let ragdoll=null;
+function leaveRagdoll(){if(ragdoll){ragdoll.restore();ragdoll=null;}}
+
 function dispose(obj){const geos=new Set(),mats=new Set(),tex=new Set();obj.traverse(o=>{if(o.geometry)geos.add(o.geometry);for(const m of (Array.isArray(o.material)?o.material:o.material?[o.material]:[])){mats.add(m);for(const v of Object.values(m))if(v?.isTexture)tex.add(v)}});geos.forEach(g=>g.dispose());mats.forEach(m=>m.dispose());tex.forEach(t=>t.dispose())}
 function setAsset(root,animations,name,demo=false,parts=null){
+  leaveRagdoll();
   if(mixer){mixer.stopAllAction();mixer.uncacheRoot(model)}if(model){holder.remove(model);dispose(model)}
   holder.position.set(0,0,0); holder.scale.setScalar(1);model=root;holder.add(model);clips=animations||[];sampleParts=parts;currentName=name;mixer=new T.AnimationMixer(model);mixer.addEventListener('finished',e=>{if(e.action===action){setPlaying(false);updateTime()}});action=null;materials=[];originals=new Map();
   let triangles=0;
   model.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;if(o.geometry?.attributes.position)triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m&&!materials.includes(m)){materials.push(m);originals.set(m,{color:m.color?.clone(),roughness:m.roughness,metalness:m.metalness})}}});
   $('model-name').textContent=name;$('model-type').textContent=demo?'Демо · оригинальная геометрия':'Импортированный glTF';$('triangles').textContent=Math.round(triangles).toLocaleString('ru');$('materials').textContent=materials.length;$('animations').textContent=clips.length;$('stats').textContent=Math.round(triangles).toLocaleString('ru')+' tris';
   $('material').replaceChildren(...materials.map((m,i)=>new Option(m.name||'Материал '+(i+1),i)));$('clip').replaceChildren(...(clips.length?clips.map((c,i)=>new Option(c.name||'Clip '+(i+1),i)):[new Option('Нет анимаций','')]));
-  $('clip').disabled=!clips.length;
-  $('motion-hint').textContent=demo?'10 тестовых движений MILO · на месте · шарнирная модель':clips.length?'Доступные клипы из импортированного GLB':'У модели нет клипов. Добавь скелет и анимации в Blender; автоматического переноса движений пока нет.';
+  if(demo)$('clip').append(new Option('Ragdoll · физическое падение','ragdoll'));
+  $('clip').disabled=!clips.length&&!demo;
+  $('motion-hint').textContent=demo?'10 движений MILO + Ragdoll · гравитация и столкновение с полом':clips.length?'Доступные клипы из импортированного GLB':'У модели нет клипов. Добавь скелет и анимации в Blender; автоматического переноса движений пока нет.';
   syncMaterial();buildExpressions();fit();selectClip(0);msg((demo?'Готово · демонстрационный персонаж':'Импортировано: '+name)+(software?' · CPU-просмотр (упрощено)':''));
 }
-function fit(){if(!model)return;holder.position.set(0,0,0);holder.scale.setScalar(1);holder.updateMatrixWorld(true);const b=new T.Box3().setFromObject(model);if(b.isEmpty())return;const size=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3());const s=2.8/Math.max(size.x,size.y,size.z,.0001);holder.scale.setScalar(s);holder.position.set(-c.x*s,-b.min.y*s,-c.z*s);viewCenter.set(0,size.y*s*.51,0);frameRadius=Math.max(2.4,size.length()*s);setView('iso');}
+function fit(){if(!model)return;if(ragdoll){setView('iso');return;}holder.position.set(0,0,0);holder.scale.setScalar(1);holder.updateMatrixWorld(true);const b=new T.Box3().setFromObject(model);if(b.isEmpty())return;const size=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3());const s=2.8/Math.max(size.x,size.y,size.z,.0001);holder.scale.setScalar(s);holder.position.set(-c.x*s,-b.min.y*s,-c.z*s);viewCenter.set(0,size.y*s*.51,0);frameRadius=Math.max(2.4,size.length()*s);setView('iso');}
 function setView(which){const dir={front:[0,.13,1],side:[1,.13,0],back:[0,.13,-1],iso:[.55,.22,1]}[which];const aspect=Math.max(.4,camera.aspect);let d=frameRadius*1.6/Math.min(1,aspect);camera.position.copy(viewCenter).add(new T.Vector3(...dir).normalize().multiplyScalar(d));controls.target.copy(viewCenter);controls.minDistance=frameRadius*.35;controls.maxDistance=frameRadius*7;controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===which))}
 function setPlaying(value){
   isPlaying=value;
+  if(ragdoll&&value&&ragdoll.time>=ragdoll.duration)ragdoll.reset();
   if(action){
     if(value&&action.time>=action.getClip().duration-.00001){action.reset().play();configureLoop()}
     action.paused=!value;
@@ -188,31 +325,39 @@ function setPlaying(value){
 }
 function configureLoop(){if(action){action.setLoop($('loop').getAttribute('aria-pressed')==='true'?T.LoopRepeat:T.LoopOnce,$('loop').getAttribute('aria-pressed')==='true'?Infinity:1);action.clampWhenFinished=true;}}
 function selectClip(i){
+  leaveRagdoll();
   if(action)action.stop();action=null;
+  if(i==='ragdoll'&&sampleParts){
+    ragdoll=new DemoRagdoll(model,-holder.position.y/holder.scale.y,holder.scale.y);
+    $('timeline').max=ragdoll.duration;$('endtime').textContent=ragdoll.duration.toFixed(2)+'s';
+    for(const id of ['timeline','play','rewind','step-back','step-forward','loop','speed'])$(id).disabled=false;
+    msg('Ragdoll · физический тест MILO, не клип GLB');updateTime();return;
+  }
+  i=Number(i);
   if(clips[i]){action=mixer.clipAction(clips[i]);action.reset().play();configureLoop();action.paused=!isPlaying;action.timeScale=Number($('speed').value);$('timeline').max=Math.max(.001,clips[i].duration);$('endtime').textContent=clips[i].duration.toFixed(2)+'s';mixer.update(0)}
   else{$('timeline').max=1;$('endtime').textContent='0s'}
   for(const id of ['timeline','play','rewind','step-back','step-forward','loop','speed'])$(id).disabled=!action;
   updateTime();
 }
-function seek(time){if(!action)return;setPlaying(false);action.enabled=true;action.time=T.MathUtils.clamp(time,0,action.getClip().duration);mixer.update(0);updateTime()}
-function updateTime(){const duration=action?.getClip().duration||0,time=action?.time||0;$('timeline').value=time;$('time').textContent=time.toFixed(2)+' / '+duration.toFixed(2)+' s'}
+function seek(time){if(ragdoll){setPlaying(false);ragdoll.seek(time);updateTime();return}if(!action)return;setPlaying(false);action.enabled=true;action.time=T.MathUtils.clamp(time,0,action.getClip().duration);mixer.update(0);updateTime()}
+function updateTime(){const duration=ragdoll?.duration||action?.getClip().duration||0,time=ragdoll?.time||action?.time||0;$('timeline').value=time;$('time').textContent=time.toFixed(2)+' / '+duration.toFixed(2)+' s'}
 function syncMaterial(){const m=materials[Number($('material').value)];$('material').disabled=!m;$('color').disabled=!m?.color;$('rough').disabled=typeof m?.roughness!=='number';$('metal').disabled=typeof m?.metalness!=='number';$('reset-material').disabled=!m;if(m?.color)$('color').value='#'+m.color.getHexString();if(typeof m?.roughness==='number')$('rough').value=m.roughness;if(typeof m?.metalness==='number')$('metal').value=m.metalness;$('rough-value').textContent=Number($('rough').value).toFixed(2);$('metal-value').textContent=Number($('metal').value).toFixed(2)}
 function slider(title,v,fn,min=0,max=1){const label=document.createElement('label');label.className='range';label.append(document.createTextNode(title));const out=document.createElement('output');out.textContent=v.toFixed(2);label.append(out);const inp=document.createElement('input');Object.assign(inp,{type:'range',min,max,step:.01,value:v});inp.setAttribute('aria-label',title);inp.addEventListener('input',()=>{let x=+inp.value;out.textContent=x.toFixed(2);fn(x)});label.append(inp);return label}
 function buildExpressions(){const e=$('expressions');e.replaceChildren();if(sampleParts){let p=sampleParts;e.append(slider('Веки',1,v=>p.eyes.forEach(o=>o.scale.y=Math.max(.03,v))),slider('Брови',0,v=>p.brows.forEach(o=>o.position.y=.50+v*.09),-1,1),slider('Улыбка',1,v=>p.mouth.scale.y=.25+v*.75));return}let n=0;model.traverse(o=>{if(!o.morphTargetDictionary||!o.morphTargetInfluences)return;for(const [name,i]of Object.entries(o.morphTargetDictionary)){e.append(slider((o.name?o.name+' / ':'')+name,o.morphTargetInfluences[i],v=>o.morphTargetInfluences[i]=v));n++}});if(!n){const p=document.createElement('p');p.className='hint';p.textContent='У модели нет morph targets. Добавь мимику в Blender и повторно импортируй GLB.';e.append(p)}}
 function loadDemo(){generation++;const {root,clips,parts}=buildSample();setAsset(root,clips,'MILO / 01',true,parts)}
 async function importFiles(list){const files=Array.from(list);const source=files.find(f=>/\.glb$/i.test(f.name))||files.find(f=>/\.gltf$/i.test(f.name));if(!source){msg('Выбери .glb или .gltf вместе с его ресурсами.',true);return}let ticket=++generation;msg('Импортирую '+source.name+'…');let urls=new Map();const manager=new T.LoadingManager();for(const f of files){urls.set(f.name,URL.createObjectURL(f))}manager.setURLModifier(url=>{if(url.startsWith('data:')||url.startsWith('blob:'))return url;const name=decodeURIComponent(url.split('/').pop());return urls.get(name)||url});try{const data=await source.arrayBuffer();const gltf=await new GLTFLoader(manager).parseAsync(data,'');if(ticket!==generation){dispose(gltf.scene);return}setAsset(gltf.scene,gltf.animations,source.name.replace(/\.[^.]+$/,''))}catch(e){if(ticket===generation)msg('Не удалось импортировать. Проверь GLB или приложи текстуры и BIN. '+e.message,true)}finally{urls.forEach(URL.revokeObjectURL);$('files').value=''}}
 function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
-async function exportModel(){if(!model)return;const b=$('export');b.disabled=true;const wasPlaying=isPlaying;isPlaying=false;const exported=model;const name=currentName.replace(/[^\p{L}\p{N}_-]+/gu,'-');try{msg('Собираю GLB…');const result=await new GLTFExporter().parseAsync(exported,{binary:true,animations:clips,onlyVisible:false});download(new Blob([result],{type:'model/gltf-binary'}),name+'.glb');msg('GLB экспортирован · '+(result.byteLength/1024/1024).toFixed(2)+' MB')}catch(e){msg('Ошибка экспорта: '+e.message,true)}finally{isPlaying=wasPlaying;b.disabled=false}}
+async function exportModel(){if(!model)return;const b=$('export');b.disabled=true;const wasPlaying=isPlaying;isPlaying=false;const exported=model,physics=ragdoll;if(physics)physics.restore();const name=currentName.replace(/[^\p{L}\p{N}_-]+/gu,'-');try{msg('Собираю GLB…');const result=await new GLTFExporter().parseAsync(exported,{binary:true,animations:clips,onlyVisible:false});download(new Blob([result],{type:'model/gltf-binary'}),name+'.glb');msg('GLB экспортирован · '+(result.byteLength/1024/1024).toFixed(2)+' MB')}catch(e){msg('Ошибка экспорта: '+e.message,true)}finally{if(physics&&ragdoll===physics)physics.apply();isPlaying=wasPlaying;b.disabled=false}}
 $('sample').onclick=loadDemo;$('import').onclick=()=>$('files').click();$('files').onchange=e=>importFiles(e.target.files);$('reference').onclick=$('ref-preview').onclick=()=>$('ref-file').click();$('ref-file').onchange=e=>{let f=e.target.files[0];if(!f)return;if(refURL)URL.revokeObjectURL(refURL);refURL=URL.createObjectURL(f);const img=new Image();img.alt='Эскиз персонажа';img.src=refURL;$('ref-preview').replaceChildren(img);msg('Эскиз загружен локально')};
 $('export').onclick=exportModel;$('png').onclick=()=>{renderer.render(scene,camera);renderer.domElement.toBlob(b=>{if(b){download(b,'character-preview.png');msg('PNG экспортирован')}},'image/png')};$('fit').onclick=fit;$('grid').onclick=e=>{grid.visible=!grid.visible;e.currentTarget.setAttribute('aria-pressed',grid.visible)};$('spin').onclick=e=>{controls.autoRotate=!controls.autoRotate;e.currentTarget.setAttribute('aria-pressed',controls.autoRotate)};
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
 $('material').onchange=syncMaterial;$('color').oninput=e=>materials[+$('material').value]?.color?.set(e.target.value);$('rough').oninput=e=>{const m=materials[+$('material').value];if(m)m.roughness=+e.target.value;$('rough-value').textContent=(+e.target.value).toFixed(2)};$('metal').oninput=e=>{const m=materials[+$('material').value];if(m)m.metalness=+e.target.value;$('metal-value').textContent=(+e.target.value).toFixed(2)};$('reset-material').onclick=()=>{const m=materials[+$('material').value],o=originals.get(m);if(!o)return;if(o.color)m.color.copy(o.color);if(o.roughness!==undefined)m.roughness=o.roughness;if(o.metalness!==undefined)m.metalness=o.metalness;syncMaterial()};
 $('play').onclick=()=>setPlaying(!isPlaying);
 $('rewind').onclick=()=>seek(0);
-$('step-back').onclick=()=>seek((action?.time||0)-1/30);
-$('step-forward').onclick=()=>seek((action?.time||0)+1/30);
+$('step-back').onclick=()=>seek((ragdoll?.time||action?.time||0)-1/30);
+$('step-forward').onclick=()=>seek((ragdoll?.time||action?.time||0)+1/30);
 $('loop').onclick=e=>{const b=e.currentTarget;b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));if(action){const old=action.time;action.reset().play();configureLoop();action.timeScale=Number($('speed').value);action.time=old;action.paused=!isPlaying;mixer.update(0);updateTime()}};
-$('clip').onchange=e=>{selectClip(+e.target.value);setPlaying(true)};
+$('clip').onchange=e=>{selectClip(e.target.value);setPlaying(true)};
 $('speed').onchange=e=>{if(action)action.timeScale=+e.target.value};
 $('timeline').oninput=e=>seek(+e.target.value);
 const presets={studio:['#60686c',0xffead5,3.8,0x99dbff,2.4,2.2],warm:['#756357',0xffbe83,4.2,0xfedcb6,1.7,1.7],night:['#293a50',0x86b9ff,2.8,0xf3b568,3.1,.7]};
@@ -220,4 +365,4 @@ document.querySelectorAll('[data-light]').forEach(b=>b.onclick=()=>{const p=pres
 view.addEventListener('dragover',e=>{e.preventDefault();view.style.outline='2px solid #d3b985'});view.addEventListener('dragleave',()=>view.style.outline='');view.addEventListener('drop',e=>{e.preventDefault();view.style.outline='';importFiles(e.dataTransfer.files)});
 new ResizeObserver(()=>{const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(model)setView('iso');}).observe(view);
 loadDemo();$('loading').hidden=true;
-renderer.setAnimationLoop(()=>{let dt=Math.min(.05,clock.getDelta());if(isPlaying&&action){mixer.update(dt);updateTime()}controls.update();renderer.render(scene,camera)});
+renderer.setAnimationLoop(()=>{let dt=Math.min(.05,clock.getDelta());if(isPlaying&&ragdoll){ragdoll.advance(dt*Number($('speed').value));if(ragdoll.time>=ragdoll.duration){if($('loop').getAttribute('aria-pressed')==='true')ragdoll.reset();else setPlaying(false)}updateTime()}else if(isPlaying&&action){mixer.update(dt);updateTime()}controls.update();renderer.render(scene,camera)});
