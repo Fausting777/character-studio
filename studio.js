@@ -1,3 +1,4 @@
+import {CHARACTER_PRESETS,normalizeSpec,buildCharacterGeometry} from './character-builder.js?v=0.7.0';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -98,6 +99,10 @@ function buildSample(){
   const backpack=ell(torso,'Pack',[0,1.12,-.36],[.32,.37,.22],teal);ell(torso,'PackStripe',[0,1.12,-.55],[.07,.27,.02],gold);
   // tuft sculpting as small swept geometry rather than a heavy fur system
   for(let i=0;i<5;i++){let p=ell(head,'Tuft'+i,[(i-2)*.10,.77-Math.abs(i-2)*.027,.175],[.085,.19,.095],belly);p.rotation.z=(i-2)*.30}
+  return {root,clips:buildMotionClips(root),parts:{eyes,brows,mouth,browRest:brows.map(b=>b.position.y)}};
+}
+function buildMotionClips(root){
+  const torso=root.getObjectByName('Torso');
   // Sample complete joint rotations in quaternion form for real glTF clips.
   // Animations are original in-place demo poses, not mocap or automatic retargeting.
   const joints=['Torso','Head','ArmL','ArmR','ElbowL','ElbowR','LegL','LegR','KneeL','KneeR'].map(n=>root.getObjectByName(n));
@@ -161,7 +166,7 @@ function buildSample(){
   const wave=makeClip('Wave · приветствие',2.1,(u,t)=>{const a=Math.sin(Math.PI*u)**.7;return {r:{ArmR:[-.15*a,0,a*(1.55+.24*Math.sin(4*t))],ElbowR:[-.38*a,0,.35*a],Head:[0,0,-.09*a]}}});
   const cheer=makeClip('Cheer · радость',1.6,(u,t)=>{const a=Math.sin(Math.PI*u)**2;return {air:.24*a,r:{ArmL:[-.3*a,0,-2.05*a],ArmR:[-.3*a,0,2.05*a],ElbowL:[-.35*a,0,0],ElbowR:[-.35*a,0,0],Head:[-.12*a,0,.08*Math.sin(t)],KneeL:[.28*a,0,0],KneeR:[.28*a,0,0]}}});
   root.updateMatrixWorld(true);
-  return {root,clips:[idle,walk,run,sprint,jump,crouch,strafe,turn,wave,cheer],parts:{eyes,brows,mouth}};
+  return [idle,walk,run,sprint,jump,crouch,strafe,turn,wave,cheer];
 
 }
 
@@ -201,7 +206,7 @@ function makeRig(root,demo,scale){
  const nodes=[],map={},colliders={};root.traverse(o=>{if(o.isBone||(demo&&RIG_ROLES.some(r=>r[2]===o.name)))nodes.push(o)});
  for(const [id,,name,aliases] of RIG_ROLES){
   map[id]=demo?root.getObjectByName(name):nodes.find(o=>aliases.includes(normalizeBone(o.name)))||null;
-  const radius=demo?RIG_RADII[id]*scale:({hips:.22,head:.17,handL:.075,handR:.075,footL:.09,footR:.09}[id]||.09);
+  const radius=demo?(root.userData.characterRig?.radii?.[id]||RIG_RADII[id])*scale:({hips:.22,head:.17,handL:.075,handR:.075,footL:.09,footR:.09}[id]||.09);
   colliders[id]={shape:RIG_NEXT[id]?'capsule':'sphere',radius:T.MathUtils.clamp(radius,.02,.8),center:id==='head'?.45:RIG_NEXT[id]?.5:0,length:RIG_NEXT[id]?.8:0};
  }
  return {root,demo,nodes,map,colliders,pose:new Map(nodes.map(o=>[o,o.quaternion.clone()]))};
@@ -213,7 +218,7 @@ function refreshRigOption(){
  if(!issue&&!option){option=new Option('Ragdoll · физическое падение','ragdoll');select.append(option)}
  if(issue&&option)option.remove();
  select.disabled=!clips.length&&!!issue;
- $('rig-status').textContent=rigState?.demo?'MILO: готовая шарнирная схема. Размеры коллайдеров применяются в Ragdoll.':issue||'14 ролей назначены. Ragdoll доступен в меню анимаций.';
+ $('rig-status').textContent=rigState?.demo?'Готовая шарнирная схема. Размеры коллайдеров применяются в Ragdoll.':issue||'14 ролей назначены. Ragdoll доступен в меню анимаций.';
 }
 function rigPausePose(){
  if(!rigEditing){
@@ -243,7 +248,7 @@ function setRigUI(){
  $('rig-role').replaceChildren(...RIG_ROLES.map(([id,label])=>new Option(label,id)));
  $('rig-bone').replaceChildren(new Option('— не назначена —',''),...rigState.nodes.map((o,i)=>new Option(o.name||'Bone '+(i+1),i)));
  $('rig-role').value='hips';
- $('rig-summary').textContent=rigState.demo?'Шарнирная модель MILO':rigState.nodes.length?rigState.nodes.length+' костей в модели':'Нет скелета. Импортируй GLB с костями из Blender.';
+ $('rig-summary').textContent=rigState.demo?'Шарнирный персонаж из конструктора':rigState.nodes.length?rigState.nodes.length+' костей в модели':'Нет скелета. Импортируй GLB с костями из Blender.';
  $('rig-controls').hidden=!rigState.nodes.length;
  refreshRigRole();refreshRigOption();
 }
@@ -283,7 +288,7 @@ function bindRigUI(){
     const matches=rigState.nodes.filter(n=>n.name===data.mapping[id]);map[id]=data.mapping[id]==null?null:matches.length===1?matches[0]:null;
     colliders[id]={shape:c.shape,radius:T.MathUtils.clamp(c.radius,.02,.8),center:T.MathUtils.clamp(c.center,0,1),length:T.MathUtils.clamp(c.length,0,1)};
    }
-   if(rigState.demo&&RIG_ROLES.some(([id])=>map[id]!==rigState.map[id]))throw Error('Настройки не для MILO');
+   if(rigState.demo&&RIG_ROLES.some(([id])=>map[id]!==rigState.map[id]))throw Error('Настройки не для этой схемы');
    rigPausePose();rigState.map=map;rigState.colliders=colliders;
    for(const [id] of RIG_ROLES){const n=map[id],q=data.pose?.[id];if(n&&Array.isArray(q)&&q.length===4&&q.every(Number.isFinite)&&q.some(v=>Math.abs(v)>.0001))n.quaternion.fromArray(q).normalize()}
    model.updateMatrixWorld(true);refreshRigRole();refreshRigOption();msg('Настройки скелета и коллайдеров импортированы');
@@ -308,8 +313,8 @@ function drawRig(){
  const visualSegment=(id)=>{
    if(segments?.[id]){const [a,b]=segments[id];return [model.localToWorld(a.p.clone()),model.localToWorld(b.p.clone())]}
    const a=rigState.map[id];if(!a)return null;
-   if(rigState.demo&&id==='hips')return [model.localToWorld(new T.Vector3(0,.43,0).applyQuaternion(model.getObjectByName('Torso').quaternion).add(model.getObjectByName('Torso').position)),point(rigState.map.head)];
-   if(rigState.demo&&id==='head'){const p=point(a);return [p,a.localToWorld(new T.Vector3(0,.64,0))]}
+   if(rigState.demo&&id==='hips')return [model.localToWorld(new T.Vector3(0,model.userData.characterRig?.hipY??.43,0).applyQuaternion(model.getObjectByName('Torso').quaternion).add(model.getObjectByName('Torso').position)),point(rigState.map.head)];
+   if(rigState.demo&&id==='head'){const p=point(a);return [p,a.localToWorld(new T.Vector3(...(model.userData.characterRig?.crest||[0,.64,0])))]}
    if(id==='head'){const p=point(a),up=p.clone().sub(point(rigState.map.hips||a)).normalize();return [p,p.clone().addScaledVector(up,.26)]}
    const b=rigState.map[RIG_NEXT[id]];return [point(a),b?point(b):point(a)];
  };
@@ -351,14 +356,15 @@ class DemoRagdoll {
     this.hipL=joint('LegL',.13,.45);this.hipR=joint('LegR',.13,.45);
     this.shoulderL=joint('ArmL',.13,.45);this.shoulderR=joint('ArmR',.13,.45);
     this.neck=joint('Head',.22,.45);
-    const chest=pt(this.torso,v(0,.98,0),.48,.45);
-    const pack=pt(this.torso,v(0,1.12,-.36),.25,.45);
-    const hipCenter=pt(this.torso,v(0,.43,0),.14,.45);
+    const info=root.userData.characterRig;
+    const chest=pt(this.torso,v(0,info?.torsoMid??.98,0),info?.bodyRadius??.48,.45);
+    const pack=pt(this.torso,v(0,info?.torsoMid??1.12,-(info?.bodyD??.36)),.25,.45);
+    const hipCenter=pt(this.torso,v(0,info?.hipY??.43,0),.14,.45);
     this.cluster([this.hipL,this.hipR,this.shoulderL,this.shoulderR,this.neck,chest,pack,hipCenter]);
     this.hipRest=this.hipL.start.clone().add(this.hipR.start).multiplyScalar(.5);
-    this.headCenter=pt(this.head,v(0,.30,0),.59,.65);
-    this.face=pt(this.head,v(0,.08,.56),.22,.65);
-    const crest=pt(this.head,v(0,.88,0),.16,.65);
+    this.headCenter=pt(this.head,v(...(info?.headCenter||[0,.30,0])),info?.headRadius??.59,.65);
+    this.face=pt(this.head,v(...(info?.face||[0,.08,.56])),.22,.65);
+    const crest=pt(this.head,v(...(info?.crest||[0,.88,0])),.16,.65);
     this.cluster([this.neck,this.headCenter,this.face,crest]);
     this.contactSegments.hips=[hipCenter,this.neck];this.contactSegments.head=[this.neck,crest];
     // The rigid head shares a neck pivot with the torso.
@@ -370,7 +376,7 @@ class DemoRagdoll {
         const top=root.getObjectByName(type+side),end=root.getObjectByName((type==='Arm'?'Elbow':'Knee')+side);
         const first=type==='Arm'?this['shoulder'+side]:this['hip'+side];
         const middle=joint(end.name,.125,1.1);
-        const tipLocal=type==='Arm'?v(sign*.13,-.24,.04):v(0,-.14,.13);
+        const tipLocal=root.getObjectByName((type==='Arm'?'Paw':'Foot')+sign)?.position.clone()||(type==='Arm'?v(sign*.13,-.24,.04):v(0,-.14,.13));
         const tip=pt(end,tipLocal,type==='Arm'?.15:.145,1.35);
         this.link(first,middle);this.link(middle,tip);
         // Keep limb chains from folding completely in on themselves.
@@ -536,11 +542,11 @@ function setAsset(root,animations,name,demo=false,parts=null){
   holder.position.set(0,0,0); holder.scale.setScalar(1);model=root;holder.add(model);clips=animations||[];sampleParts=parts;currentName=name;mixer=new T.AnimationMixer(model);mixer.addEventListener('finished',e=>{if(e.action===action){setPlaying(false);updateTime()}});action=null;materials=[];originals=new Map();
   let triangles=0;
   model.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;if(o.geometry?.attributes.position)triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m&&!materials.includes(m)){materials.push(m);originals.set(m,{color:m.color?.clone(),roughness:m.roughness,metalness:m.metalness})}}});
-  $('model-name').textContent=name;$('model-type').textContent=demo?'Демо · оригинальная геометрия':'Импортированный glTF';$('triangles').textContent=Math.round(triangles).toLocaleString('ru');$('materials').textContent=materials.length;$('animations').textContent=clips.length;$('stats').textContent=Math.round(triangles).toLocaleString('ru')+' tris';
+  $('model-name').textContent=name;$('model-type').textContent=demo?(root.userData.characterRig?'Конструктор · своя модель':'Демо · оригинальная геометрия'):'Импортированный glTF';$('triangles').textContent=Math.round(triangles).toLocaleString('ru');$('materials').textContent=materials.length;$('animations').textContent=clips.length;$('stats').textContent=Math.round(triangles).toLocaleString('ru')+' tris';
   $('material').replaceChildren(...materials.map((m,i)=>new Option(m.name||'Материал '+(i+1),i)));$('clip').replaceChildren(...(clips.length?clips.map((c,i)=>new Option(c.name||'Clip '+(i+1),i)):[new Option('Нет анимаций','')]));
   
   $('clip').disabled=!clips.length&&!demo;
-  $('motion-hint').textContent=demo?'10 движений MILO + Ragdoll · гравитация и столкновение с полом':clips.length?'Доступные клипы из импортированного GLB':'У модели нет клипов. Добавь скелет и анимации в Blender; автоматического переноса движений пока нет.';
+  $('motion-hint').textContent=demo?'10 движений + Ragdoll · гравитация и столкновение с полом':clips.length?'Доступные клипы из импортированного GLB':'У модели нет клипов. Добавь скелет и анимации в Blender; автоматического переноса движений пока нет.';
   syncMaterial();buildExpressions();fit();rigState=makeRig(model,demo,holder.scale.y);setRigUI();selectClip(0);msg((demo?'Готово · демонстрационный персонаж':'Импортировано: '+name)+(software?' · CPU-просмотр (упрощено)':''));
 }
 function fit(){if(!model)return;if(ragdoll){setView('iso');return;}holder.position.set(0,0,0);holder.scale.setScalar(1);holder.updateMatrixWorld(true);const b=new T.Box3().setFromObject(model);if(b.isEmpty())return;const size=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3());const s=2.8/Math.max(size.x,size.y,size.z,.0001);holder.scale.setScalar(s);holder.position.set(-c.x*s,-b.min.y*s,-c.z*s);viewCenter.set(0,size.y*s*.51,0);frameRadius=Math.max(2.4,size.length()*s);setView('iso');}
@@ -574,7 +580,49 @@ function seek(time){if(ragdoll){setPlaying(false);ragdoll.seek(time);updateTime(
 function updateTime(){const duration=ragdoll?.duration||action?.getClip().duration||0,time=ragdoll?.time||action?.time||0;$('timeline').value=time;$('time').textContent=time.toFixed(2)+' / '+duration.toFixed(2)+' s'}
 function syncMaterial(){const m=materials[Number($('material').value)];$('material').disabled=!m;$('color').disabled=!m?.color;$('rough').disabled=typeof m?.roughness!=='number';$('metal').disabled=typeof m?.metalness!=='number';$('reset-material').disabled=!m;if(m?.color)$('color').value='#'+m.color.getHexString();if(typeof m?.roughness==='number')$('rough').value=m.roughness;if(typeof m?.metalness==='number')$('metal').value=m.metalness;$('rough-value').textContent=Number($('rough').value).toFixed(2);$('metal-value').textContent=Number($('metal').value).toFixed(2)}
 function slider(title,v,fn,min=0,max=1){const label=document.createElement('label');label.className='range';label.append(document.createTextNode(title));const out=document.createElement('output');out.textContent=v.toFixed(2);label.append(out);const inp=document.createElement('input');Object.assign(inp,{type:'range',min,max,step:.01,value:v});inp.setAttribute('aria-label',title);inp.addEventListener('input',()=>{let x=+inp.value;out.textContent=x.toFixed(2);fn(x)});label.append(inp);return label}
-function buildExpressions(){const e=$('expressions');e.replaceChildren();if(sampleParts){let p=sampleParts;e.append(slider('Веки',1,v=>p.eyes.forEach(o=>o.scale.y=Math.max(.03,v))),slider('Брови',0,v=>p.brows.forEach(o=>o.position.y=.50+v*.09),-1,1),slider('Улыбка',1,v=>p.mouth.scale.y=.25+v*.75));return}let n=0;model.traverse(o=>{if(!o.morphTargetDictionary||!o.morphTargetInfluences)return;for(const [name,i]of Object.entries(o.morphTargetDictionary)){e.append(slider((o.name?o.name+' / ':'')+name,o.morphTargetInfluences[i],v=>o.morphTargetInfluences[i]=v));n++}});if(!n){const p=document.createElement('p');p.className='hint';p.textContent='У модели нет morph targets. Добавь мимику в Blender и повторно импортируй GLB.';e.append(p)}}
+function buildExpressions(){const e=$('expressions');e.replaceChildren();if(sampleParts){let p=sampleParts;e.append(slider('Веки',1,v=>p.eyes.forEach(o=>o.scale.y=Math.max(.03,v))),slider('Брови',0,v=>p.brows.forEach((o,i)=>o.position.y=(p.browRest?.[i]??.50)+v*.09),-1,1),slider('Улыбка',1,v=>p.mouth.scale.y=.25+v*.75));return}let n=0;model.traverse(o=>{if(!o.morphTargetDictionary||!o.morphTargetInfluences)return;for(const [name,i]of Object.entries(o.morphTargetDictionary)){e.append(slider((o.name?o.name+' / ':'')+name,o.morphTargetInfluences[i],v=>o.morphTargetInfluences[i]=v));n++}});if(!n){const p=document.createElement('p');p.className='hint';p.textContent='У модели нет morph targets. Добавь мимику в Blender и повторно импортируй GLB.';e.append(p)}}
+
+let lastCreatorSpec={...CHARACTER_PRESETS.scout};
+function readCreatorForm(){
+ const input={name:$('create-name').value,type:$('create-type').value,headwear:$('create-headwear').value};
+ for(const k of ['skin','primary','accent','trim','eye','height','body','head','arms','legs'])input[k]=$('create-'+k).value;
+ for(const k of ['armor','backpack','tail'])input[k]=$('create-'+k).checked;
+ return normalizeSpec(input);
+}
+function showCreatorSpec(input){
+ const c=normalizeSpec(input);
+ for(const k of ['name','type','headwear','skin','primary','accent','trim','eye','height','body','head','arms','legs'])$('create-'+k).value=c[k];
+ for(const k of ['armor','backpack','tail'])$('create-'+k).checked=c[k];
+ for(const k of ['height','body','head','arms','legs'])$('create-'+k+'-value').textContent=Number($('create-'+k).value).toFixed(2)+'×';
+ $('create-description').textContent={scout:'Гуманоид-разведчик: костюм, лицо и снаряжение.',robot:'Механический персонаж: панельный корпус, шарниры, светящиеся глаза.',creature:'Стилизованное существо: органические формы, крупные глаза, уши или рога.'}[c.type];
+}
+function createFromSpec(input){
+ const {root,parts,spec}=buildCharacterGeometry(input,{mat,ell,group,capsule,bend});
+ const animations=buildMotionClips(root);generation++;
+ setAsset(root,animations,spec.name,true,parts);
+ lastCreatorSpec=spec;
+ msg('Создан персонаж '+spec.name+' · 10 анимаций · Ragdoll');
+}
+function bindCreator(){
+ const dialog=$('character-create-dialog');$('create-character').onclick=()=>{showCreatorSpec(lastCreatorSpec);$('create-error').textContent='';dialog.showModal()};
+ $('create-close').onclick=()=>dialog.close();
+ $('create-type').onchange=e=>showCreatorSpec(CHARACTER_PRESETS[e.target.value]);
+ for(const k of ['height','body','head','arms','legs'])$('create-'+k).oninput=e=>$('create-'+k+'-value').textContent=Number(e.target.value).toFixed(2)+'×';
+ $('create-random').onclick=()=>{
+  const keys=Object.keys(CHARACTER_PRESETS),type=keys[Math.floor(Math.random()*keys.length)],p={...CHARACTER_PRESETS[type]};
+  const colors=['#7b9db6','#41786b','#d58e47','#a29acb','#586778','#87594c','#bec3c5','#d9af96'];
+  p.name=type.toUpperCase()+'-'+Math.floor(10+Math.random()*90);
+  p.primary=colors[Math.floor(Math.random()*colors.length)];p.accent=colors[Math.floor(Math.random()*colors.length)];
+  p.height=.8+Math.random()*.5;p.body=.8+Math.random()*.5;p.head=.8+Math.random()*.5;p.arms=.8+Math.random()*.5;p.legs=.8+Math.random()*.5;
+  p.headwear=['none','hair','helmet','antenna','ears','horns'][Math.floor(Math.random()*6)];p.armor=Math.random()>.4;p.backpack=Math.random()>.4;p.tail=type==='creature'&&Math.random()>.4;
+  showCreatorSpec(p);
+ };
+ $('create-recipe-save').onclick=()=>{const c=readCreatorForm();download(new Blob([JSON.stringify({version:1,character:c},null,2)],{type:'application/json'}),c.name.replace(/[^\p{L}\p{N}_-]+/gu,'-')+'-character.json')};
+ $('create-recipe-open').onclick=()=>$('create-recipe-file').click();
+ $('create-recipe-file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>100000)throw Error('Слишком большой файл');const json=JSON.parse(await f.text());if(json.version!==1||!json.character||!Object.hasOwn(CHARACTER_PRESETS,json.character.type))throw Error('Это не рецепт Character Studio');showCreatorSpec(json.character);$('create-error').textContent='Рецепт загружен. Нажми «Создать модель».'}catch(err){$('create-error').textContent=err.message}};
+ $('create-form').onsubmit=e=>{e.preventDefault();try{createFromSpec(readCreatorForm());dialog.close()}catch(err){$('create-error').textContent='Не удалось построить модель: '+err.message}};
+}
+
 function loadDemo(){generation++;const {root,clips,parts}=buildSample();setAsset(root,clips,'MILO / 01',true,parts)}
 async function importFiles(list){const files=Array.from(list);const source=files.find(f=>/\.glb$/i.test(f.name))||files.find(f=>/\.gltf$/i.test(f.name));if(!source){msg('Выбери .glb или .gltf вместе с его ресурсами.',true);return}let ticket=++generation;msg('Импортирую '+source.name+'…');let urls=new Map();const manager=new T.LoadingManager();for(const f of files){urls.set(f.name,URL.createObjectURL(f))}manager.setURLModifier(url=>{if(url.startsWith('data:')||url.startsWith('blob:'))return url;const name=decodeURIComponent(url.split('/').pop());return urls.get(name)||url});try{const data=await source.arrayBuffer();const gltf=await new GLTFLoader(manager).parseAsync(data,'');if(ticket!==generation){dispose(gltf.scene);return}setAsset(gltf.scene,gltf.animations,source.name.replace(/\.[^.]+$/,''))}catch(e){if(ticket===generation)msg('Не удалось импортировать. Проверь GLB или приложи текстуры и BIN. '+e.message,true)}finally{urls.forEach(URL.revokeObjectURL);$('files').value=''}}
 function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
@@ -595,5 +643,5 @@ const presets={studio:['#60686c',0xffead5,3.8,0x99dbff,2.4,2.2],warm:['#756357',
 document.querySelectorAll('[data-light]').forEach(b=>b.onclick=()=>{const p=presets[b.dataset.light];scene.background.set(p[0]);floor.material.color.set(p[0]);$('background').value=p[0];key.color.setHex(p[1]);key.intensity=p[2];rim.color.setHex(p[3]);rim.intensity=p[4];hemi.intensity=p[5];document.querySelectorAll('[data-light]').forEach(x=>x.classList.toggle('active',x===b))});$('exposure').oninput=e=>{renderer.toneMappingExposure=+e.target.value;$('exposure-value').textContent=(+e.target.value).toFixed(2)};$('background').oninput=e=>{scene.background.set(e.target.value);floor.material.color.set(e.target.value)};
 view.addEventListener('dragover',e=>{e.preventDefault();view.style.outline='2px solid #d3b985'});view.addEventListener('dragleave',()=>view.style.outline='');view.addEventListener('drop',e=>{e.preventDefault();view.style.outline='';importFiles(e.dataTransfer.files)});
 new ResizeObserver(()=>{const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(model)setView('iso');}).observe(view);
-bindRigUI();loadDemo();$('loading').hidden=true;
+bindRigUI();bindCreator();loadDemo();$('loading').hidden=true;
 renderer.setAnimationLoop(()=>{let dt=Math.min(.05,clock.getDelta());if(isPlaying&&ragdoll){ragdoll.advance(dt*Number($('speed').value));if(ragdoll.time>=ragdoll.duration){if($('loop').getAttribute('aria-pressed')==='true')ragdoll.reset();else setPlaying(false)}updateTime()}else if(isPlaying&&action){mixer.update(dt);updateTime()}controls.update();renderer.render(scene,camera);drawRig()});
