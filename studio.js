@@ -173,7 +173,6 @@ function setAsset(root,animations,name,demo=false,parts=null){
   $('model-name').textContent=name;$('model-type').textContent=demo?'Демо · оригинальная геометрия':'Импортированный glTF';$('triangles').textContent=Math.round(triangles).toLocaleString('ru');$('materials').textContent=materials.length;$('animations').textContent=clips.length;$('stats').textContent=Math.round(triangles).toLocaleString('ru')+' tris';
   $('material').replaceChildren(...materials.map((m,i)=>new Option(m.name||'Материал '+(i+1),i)));$('clip').replaceChildren(...(clips.length?clips.map((c,i)=>new Option(c.name||'Clip '+(i+1),i)):[new Option('Нет анимаций','')]));
   $('clip').disabled=!clips.length;
-  $('motion-buttons').replaceChildren(...clips.map((c,i)=>{const button=document.createElement('button');button.type='button';button.textContent=(c.name||'Clip '+(i+1)).split(' · ').pop();button.title=c.name;button.dataset.clip=i;button.onclick=()=>{$('clip').value=String(i);selectClip(i);setPlaying(true)};return button}));
   $('motion-hint').textContent=demo?'10 тестовых движений MILO · на месте · шарнирная модель':clips.length?'Доступные клипы из импортированного GLB':'У модели нет клипов. Добавь скелет и анимации в Blender; автоматического переноса движений пока нет.';
   syncMaterial();buildExpressions();fit();selectClip(0);msg((demo?'Готово · демонстрационный персонаж':'Импортировано: '+name)+(software?' · CPU-просмотр (упрощено)':''));
 }
@@ -193,7 +192,6 @@ function selectClip(i){
   if(clips[i]){action=mixer.clipAction(clips[i]);action.reset().play();configureLoop();action.paused=!isPlaying;action.timeScale=Number($('speed').value);$('timeline').max=Math.max(.001,clips[i].duration);$('endtime').textContent=clips[i].duration.toFixed(2)+'s';mixer.update(0)}
   else{$('timeline').max=1;$('endtime').textContent='0s'}
   for(const id of ['timeline','play','rewind','step-back','step-forward','loop','speed'])$(id).disabled=!action;
-  $('motion-buttons').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.clip)===i)));
   updateTime();
 }
 function seek(time){if(!action)return;setPlaying(false);action.enabled=true;action.time=T.MathUtils.clamp(time,0,action.getClip().duration);mixer.update(0);updateTime()}
@@ -214,7 +212,7 @@ $('rewind').onclick=()=>seek(0);
 $('step-back').onclick=()=>seek((action?.time||0)-1/30);
 $('step-forward').onclick=()=>seek((action?.time||0)+1/30);
 $('loop').onclick=e=>{const b=e.currentTarget;b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));if(action){const old=action.time;action.reset().play();configureLoop();action.timeScale=Number($('speed').value);action.time=old;action.paused=!isPlaying;mixer.update(0);updateTime()}};
-$('clip').onchange=e=>selectClip(+e.target.value);
+$('clip').onchange=e=>{selectClip(+e.target.value);setPlaying(true)};
 $('speed').onchange=e=>{if(action)action.timeScale=+e.target.value};
 $('timeline').oninput=e=>seek(+e.target.value);
 const presets={studio:['#60686c',0xffead5,3.8,0x99dbff,2.4,2.2],warm:['#756357',0xffbe83,4.2,0xfedcb6,1.7,1.7],night:['#293a50',0x86b9ff,2.8,0xf3b568,3.1,.7]};
