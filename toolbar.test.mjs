@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import vm from 'node:vm';
+const html=await fs.readFile(new URL('./index.html',import.meta.url),'utf8');
+const js=await fs.readFile(new URL('./studio.js',import.meta.url),'utf8');
+const header=html.match(/<header>[\s\S]*?<\/header>/)[0];
+const ids=['create-custom','create-character','create-building','create-prop','create-armory','concept-launch','reference','api-launch','png','sample','import','export','files','ref-file'];
+for(const id of ids)assert.equal((header.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
+assert.equal((header.match(/class="toolbar-menu"/g)||[]).length,2);
+assert.equal((header.match(/<summary\b/g)||[]).length,2);
+const groups=[...header.matchAll(/<details class="toolbar-menu" id="([^"]+)">([\s\S]*?)<\/details>/g)];
+assert.equal(groups.length,2);
+assert(groups[0][2].includes('id="create-armory"')&&groups[1][2].includes('id="api-launch"'));
+assert(!groups.some(g=>g[2].includes('id="import"')||g[2].includes('id="export"')));
+const make=()=>{const m={open:false,focused:false,handlers:{},addEventListener(k,f){this.handlers[k]=f},contains(x){return x===this},querySelector(){return{focus:()=>{m.focused=true}}}};return m};
+const a=make(),b=make(),d={handlers:{},querySelectorAll:()=>[a,b],addEventListener(k,f){this.handlers[k]=f}};
+const start=js.indexOf('function bindToolbarMenus(){'),end=js.indexOf('bindToolbarMenus();',start);
+assert(start>=0&&end>start);
+vm.runInNewContext(js.slice(start,end)+'bindToolbarMenus();',{document:d});
+a.open=true;b.open=true;b.handlers.toggle();assert(!a.open&&b.open);
+b.handlers.click({target:{closest:()=>true}});assert(!b.open&&b.focused);
+a.open=true;d.handlers.pointerdown({target:{}});assert(!a.open);
+a.open=true;let handled=false;d.handlers.keydown({key:'Escape',preventDefault(){handled=true},stopPropagation(){}});assert(!a.open&&a.focused&&handled);
+console.log('TOOLBAR_OK: 2 menus, all actions preserved, close on choice/outside/Escape');
+

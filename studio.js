@@ -1046,5 +1046,18 @@ function bindPartEditor(){
  document.addEventListener('keydown',e=>{if(!$('parts-panel').open||e.target.closest?.('input,select,textarea,button,dialog'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();partDoHistory(e.shiftKey)}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();partDoHistory(true)}});
 }
 
+
+function bindToolbarMenus(){
+ const menus=[...document.querySelectorAll('.toolbar-menu')];
+ const close=(menu,focus=false)=>{menu.open=false;if(focus)menu.querySelector('summary').focus({preventScroll:true})};
+ for(const menu of menus){
+  menu.addEventListener('toggle',()=>{if(menu.open)for(const other of menus)if(other!==menu&&other.open)close(other)});
+  menu.addEventListener('click',e=>{if(e.target.closest('button:not(:disabled)'))close(menu,true)},true);
+ }
+ document.addEventListener('pointerdown',e=>{for(const menu of menus)if(menu.open&&!menu.contains(e.target))close(menu)});
+ document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const open=menus.find(menu=>menu.open);if(open){e.preventDefault();e.stopPropagation();close(open,true)}},true);
+}
+bindToolbarMenus();
+
 bindCustom();bindPartEditor();bindRigUI();bindCreator();bindBuilding();bindProps();loadDemo();$('loading').hidden=true;
 renderer.setAnimationLoop(()=>{let dt=Math.min(.05,clock.getDelta());if(isPlaying&&ragdoll){ragdoll.advance(dt*Number($('speed').value));if(ragdoll.time>=ragdoll.duration){if($('loop').getAttribute('aria-pressed')==='true')ragdoll.reset();else setPlaying(false)}updateTime()}else if(isPlaying&&action){mixer.update(dt);updateTime()}controls.update();if(!software)partDraw();renderer.render(scene,camera);if(software)partDraw();drawRig()});

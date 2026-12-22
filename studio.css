@@ -47,3 +47,35 @@
 #profile-canvas{display:block;width:100%;border:1px solid #566062;border-radius:6px;background:#1a2225;touch-action:none;cursor:crosshair;margin:6px 0}
 #custom-empty{position:absolute;z-index:1;top:45%;left:10%;right:10%;text-align:center;pointer-events:none;color:#f1e4c8;text-shadow:0 2px 6px #000}
 #custom-empty[hidden]{display:none}
+
+
+/* Compact command menus, independent of the inspector and viewport. */
+header{position:relative;z-index:10}
+.toolbar-menu{position:relative;min-width:0}
+.toolbar-menu summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:pointer;user-select:none;min-height:38px;border:1px solid var(--line);border-radius:6px;padding:9px 12px;background:#262c2e;color:var(--text);white-space:nowrap}
+.toolbar-menu summary.gold{background:var(--accent);border-color:var(--accent);color:#171a18}
+.toolbar-menu summary::-webkit-details-marker{display:none}
+.toolbar-menu summary:hover,.toolbar-menu[open] summary{border-color:var(--accent)}
+.toolbar-menu summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.menu-chevron{font-size:15px;line-height:1;transition:transform .15s}
+.toolbar-menu[open] .menu-chevron{transform:rotate(180deg)}
+.toolbar-popover{position:absolute;top:calc(100% + 7px);right:0;width:230px;max-width:calc(100vw - 24px);z-index:20;display:grid;gap:3px;padding:7px;background:#202627;border:1px solid #495557;border-radius:10px;box-shadow:0 12px 30px #0007}
+.toolbar-menu:not([open]) .toolbar-popover{display:none}
+.toolbar-caption{padding:7px 10px 5px;color:var(--muted);font-size:10px;letter-spacing:1.2px}
+.toolbar-popover button{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;text-align:left;background:transparent;border-color:transparent;padding:10px;min-height:40px;white-space:normal;font-size:13px;color:var(--text)}
+.toolbar-popover button:hover,.toolbar-popover button:focus-visible{background:#37433d;border-color:#516b59}
+.toolbar-popover button small{font-size:10px;color:var(--muted);text-align:right}
+@media(max-width:680px){
+ header{gap:9px}
+ .top-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;align-items:stretch}
+ .top-actions>button,.toolbar-menu summary{min-height:42px;padding:8px;font-size:11px;justify-content:center;gap:5px;text-align:center;white-space:normal}
+ .toolbar-menu summary>span:first-child{min-width:0}
+ .toolbar-popover button{font-size:13px;min-height:44px;padding:11px 9px}
+ #create-menu .toolbar-popover{left:0;right:auto}
+ #tools-menu .toolbar-popover{left:0;right:auto}
+}
+@media(max-width:480px){
+ .top-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #tools-menu .toolbar-popover{left:auto;right:0}
+}
+@media(prefers-reduced-motion:reduce){.menu-chevron{transition:none}}
