@@ -1,4 +1,4 @@
-import {PROP_CATEGORIES,PROP_PRESETS,normalizeProp,buildPropGeometry} from './prop-builder.js?v=0.13.0';
+import {PROP_CATEGORIES,PROP_PRESETS,normalizeProp,buildPropGeometry} from './prop-builder.js?v=0.14.0';
 import {CHARACTER_PRESETS,CHARACTER_LABELS,CHARACTER_DESCRIPTIONS,normalizeSpec,buildCharacterGeometry,BUILDING_PRESETS,normalizeBuilding,buildBuildingGeometry} from './character-builder.js?v=0.8.0';
 import * as T from 'three';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
@@ -657,7 +657,7 @@ function bindBuilding(){
 }
 
 
-let lastPropSpec={...PROP_PRESETS.bin},lastArmorySpec={...PROP_PRESETS.arm_sword};
+let lastPropSpec={...PROP_PRESETS.bin},lastArmorySpec={...PROP_PRESETS.arm_ref01};
 const armoryCategory=k=>typeof k==='string'&&k.startsWith('arm_');
 function readPropForm(){
  return normalizeProp({type:$('prop-type').value,name:$('prop-name').value,scale:$('prop-scale').value,detail:$('prop-detail').checked,main:$('prop-main').value,accent:$('prop-accent').value,trim:$('prop-trim').value});
@@ -667,7 +667,7 @@ function showPropSpec(input){
  const armory=armoryCategory(category);
  $('prop-category').replaceChildren(...Object.entries(PROP_CATEGORIES).filter(([k])=>armoryCategory(k)===armory).map(([k,v])=>new Option(v,k)));
  $('prop-title').textContent=armory?'Создать игровой реквизит оружия':'Создать предмет';
- $('prop-intro').textContent=armory?'Вымышленные декоративные формы без рабочих механизмов, условный игровой масштаб. Выбери категорию, форму и цвета.':'Полностью локальные модели окружения с реальным масштабом. Выбери категорию и предмет; настрой цвета, размер и детализацию.';
+ $('prop-intro').textContent=armory?'Новая коллекция по 54 эскизам (01–54). Оригинальные декоративные игровые формы без рабочих механизмов.':'Полностью локальные модели окружения с реальным масштабом. Выбери категорию и предмет; настрой цвета, размер и детализацию.';
  $('prop-count').textContent=Object.values(PROP_PRESETS).filter(o=>armoryCategory(o.category)===armory).length+' MODELS';
  $('prop-category').value=category;
  $('prop-type').replaceChildren(...Object.values(PROP_PRESETS).filter(o=>o.category===category).map(o=>new Option(o.label,o.type)));
