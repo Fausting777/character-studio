@@ -1,4 +1,4 @@
-import {PROP_CATEGORIES,PROP_PRESETS,normalizeProp,buildPropGeometry} from './prop-builder.js?v=0.9.0';
+import {PROP_CATEGORIES,PROP_PRESETS,normalizeProp,buildPropGeometry} from './prop-builder.js?v=0.12.0';
 import {CHARACTER_PRESETS,CHARACTER_LABELS,CHARACTER_DESCRIPTIONS,normalizeSpec,buildCharacterGeometry,BUILDING_PRESETS,normalizeBuilding,buildBuildingGeometry} from './character-builder.js?v=0.8.0';
 import * as T from 'three';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
@@ -544,11 +544,11 @@ function setAsset(root,animations,name,demo=false,parts=null){
   holder.position.set(0,0,0); holder.scale.setScalar(1);model=root;holder.add(model);clips=animations||[];sampleParts=parts;currentName=name;mixer=new T.AnimationMixer(model);mixer.addEventListener('finished',e=>{if(e.action===action){setPlaying(false);updateTime()}});action=null;materials=[];originals=new Map();
   let triangles=0;
   model.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;if(o.geometry?.attributes.position)triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m&&!materials.includes(m)){materials.push(m);originals.set(m,{color:m.color?.clone(),roughness:m.roughness,metalness:m.metalness})}}});
-  $('model-name').textContent=name;$('model-type').textContent=demo?(root.userData.characterRig?'Конструктор · своя модель':'Демо · оригинальная геометрия'):root.userData.buildingSpec?'Конструктор · здание':root.userData.propSpec?'Конструктор · предмет':root.userData.forgeCustom?'Своя модель · с нуля':'Импортированный glTF';$('triangles').textContent=Math.round(triangles).toLocaleString('ru');$('materials').textContent=materials.length;$('animations').textContent=clips.length;$('stats').textContent=Math.round(triangles).toLocaleString('ru')+' tris';
+  $('model-name').textContent=name;$('model-type').textContent=demo?(root.userData.characterRig?'Конструктор · своя модель':'Демо · оригинальная геометрия'):root.userData.buildingSpec?'Конструктор · здание':root.userData.propSpec?(armoryCategory(root.userData.propSpec.category||'')?'Конструктор · игровой реквизит':'Конструктор · предмет'):root.userData.forgeCustom?'Своя модель · с нуля':'Импортированный glTF';$('triangles').textContent=Math.round(triangles).toLocaleString('ru');$('materials').textContent=materials.length;$('animations').textContent=clips.length;$('stats').textContent=Math.round(triangles).toLocaleString('ru')+' tris';
   $('material').replaceChildren(...materials.map((m,i)=>new Option(m.name||'Материал '+(i+1),i)));$('clip').replaceChildren(...(clips.length?clips.map((c,i)=>new Option(c.name||'Clip '+(i+1),i)):[new Option('Нет анимаций','')]));
   
   $('clip').disabled=!clips.length&&!demo;
-  $('motion-hint').textContent=demo?'10 движений + Ragdoll · гравитация и столкновение с полом':clips.length?'Доступные клипы из импортированного GLB':root.userData.buildingSpec?'Статичный архитектурный ассет · экспорт в метрах':root.userData.propSpec?'Статичный предмет окружения · экспорт в метрах':root.userData.forgeCustom?'Собственная статичная модель · экспорт в метрах':'У модели нет клипов. Добавь скелет и анимации в Blender; автоматического переноса движений пока нет.';
+  $('motion-hint').textContent=demo?'10 движений + Ragdoll · гравитация и столкновение с полом':clips.length?'Доступные клипы из импортированного GLB':root.userData.buildingSpec?'Статичный архитектурный ассет · экспорт в метрах':root.userData.propSpec?(armoryCategory(root.userData.propSpec.category||'')?'Декоративная модель · условный масштаб':'Статичный предмет окружения · экспорт в метрах'):root.userData.forgeCustom?'Собственная статичная модель · экспорт в метрах':'У модели нет клипов. Добавь скелет и анимации в Blender; автоматического переноса движений пока нет.';
   syncMaterial();buildExpressions();fit();rigState=makeRig(model,demo,holder.scale.y);setRigUI();$('rig-panel').hidden=!!(root.userData.buildingSpec||root.userData.propSpec||root.userData.forgeCustom);selectClip(0);partNewAsset();msg((demo?'Готово · демонстрационный персонаж':'Импортировано: '+name)+(software?' · CPU-просмотр (упрощено)':''));
 }
 function fit(){if(!model)return;if(ragdoll){setView('iso');return;}holder.position.set(0,0,0);holder.scale.setScalar(1);holder.updateMatrixWorld(true);const b=new T.Box3().setFromObject(model);if(b.isEmpty()){viewCenter.set(0,.35,0);frameRadius=2.4;setView('iso');return;}const size=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3());const s=2.8/Math.max(size.x,size.y,size.z,.0001);holder.scale.setScalar(s);holder.position.set(-c.x*s,-b.min.y*s,-c.z*s);viewCenter.set(0,size.y*s*.51,0);frameRadius=Math.max(2.4,size.length()*s);setView('iso');}
@@ -657,12 +657,18 @@ function bindBuilding(){
 }
 
 
-let lastPropSpec={...PROP_PRESETS.bin};
+let lastPropSpec={...PROP_PRESETS.bin},lastArmorySpec={...PROP_PRESETS.arm_sword};
+const armoryCategory=k=>typeof k==='string'&&k.startsWith('arm_');
 function readPropForm(){
  return normalizeProp({type:$('prop-type').value,name:$('prop-name').value,scale:$('prop-scale').value,detail:$('prop-detail').checked,main:$('prop-main').value,accent:$('prop-accent').value,trim:$('prop-trim').value});
 }
 function showPropSpec(input){
  const p=normalizeProp(input),preset=PROP_PRESETS[p.type],category=preset.category;
+ const armory=armoryCategory(category);
+ $('prop-category').replaceChildren(...Object.entries(PROP_CATEGORIES).filter(([k])=>armoryCategory(k)===armory).map(([k,v])=>new Option(v,k)));
+ $('prop-title').textContent=armory?'Создать игровой реквизит оружия':'Создать предмет';
+ $('prop-intro').textContent=armory?'Вымышленные декоративные формы без рабочих механизмов, условный игровой масштаб. Выбери категорию, форму и цвета.':'Полностью локальные модели окружения с реальным масштабом. Выбери категорию и предмет; настрой цвета, размер и детализацию.';
+ $('prop-count').textContent=Object.values(PROP_PRESETS).filter(o=>armoryCategory(o.category)===armory).length+' MODELS';
  $('prop-category').value=category;
  $('prop-type').replaceChildren(...Object.values(PROP_PRESETS).filter(o=>o.category===category).map(o=>new Option(o.label,o.type)));
  for(const k of ['type','name','scale','main','accent','trim'])$('prop-'+k).value=p[k];
@@ -674,15 +680,16 @@ function bindProps(){
  $('prop-category').replaceChildren(...Object.entries(PROP_CATEGORIES).map(([k,v])=>new Option(v,k)));
  $('prop-count').textContent=Object.keys(PROP_PRESETS).length+' MODELS';
  $('create-prop').onclick=()=>{showPropSpec(lastPropSpec);$('prop-error').textContent='';dialog.showModal()};
+ $('create-armory').onclick=()=>{showPropSpec(lastArmorySpec);$('prop-error').textContent='';dialog.showModal()};
  $('prop-close').onclick=()=>dialog.close();
  $('prop-category').onchange=e=>showPropSpec(Object.values(PROP_PRESETS).find(p=>p.category===e.target.value));
  $('prop-type').onchange=e=>showPropSpec(PROP_PRESETS[e.target.value]);
  $('prop-scale').oninput=e=>$('prop-scale-value').textContent=Number(e.target.value).toFixed(2)+'×';
- $('prop-random').onclick=()=>{const p=Object.values(PROP_PRESETS);showPropSpec(p[Math.floor(Math.random()*p.length)])};
+ $('prop-random').onclick=()=>{const p=Object.values(PROP_PRESETS).filter(o=>armoryCategory(o.category)===armoryCategory($('prop-category').value));showPropSpec(p[Math.floor(Math.random()*p.length)])};
  $('prop-save').onclick=()=>{const p=readPropForm();download(new Blob([JSON.stringify({version:1,prop:p},null,2)],{type:'application/json'}),p.name.replace(/[^\p{L}\p{N}_-]+/gu,'-')+'-prop.json')};
  $('prop-open').onclick=()=>$('prop-file').click();
  $('prop-file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>100000)throw Error('Слишком большой файл');const json=JSON.parse(await f.text());if(json.version!==1||!json.prop||!Object.hasOwn(PROP_PRESETS,json.prop.type))throw Error('Это не рецепт предмета');showPropSpec(json.prop);$('prop-error').textContent='Рецепт загружен.'}catch(err){$('prop-error').textContent=err.message}};
- $('prop-form').onsubmit=e=>{e.preventDefault();try{const {root,spec}=buildPropGeometry(readPropForm());generation++;setAsset(root,[],spec.name);lastPropSpec=spec;
+ $('prop-form').onsubmit=e=>{e.preventDefault();try{const {root,spec}=buildPropGeometry(readPropForm());generation++;setAsset(root,[],spec.name);if(armoryCategory(PROP_PRESETS[spec.type].category))lastArmorySpec=spec;else lastPropSpec=spec;
  const dim=new T.Box3().setFromObject(root).getSize(new T.Vector3()).toArray().map(x=>(x*100).toFixed(1)).join(' × ');
  msg('Создан: '+spec.name+' · '+dim+' см · статичный GLB');dialog.close()}catch(err){$('prop-error').textContent='Не удалось построить модель: '+err.message}};
 }

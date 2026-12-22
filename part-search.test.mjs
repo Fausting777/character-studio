@@ -33,4 +33,4 @@ search('');$('part-group').value=$('part-group').options.find(o=>o.text==='Го�
 assert.equal($('part-select').options.length,3);assert.equal($('part-suggestions').options.length,3);
 assert.equal(search('Корпус').length,0);
 $('part-group').value='';search('');root.children[0].remove(head.children[1]);run('partPopulate()');assert.equal(search('Eyeball').length,1);
-console.log('PART_CATALOGUE_OK: all 72 props; exact mesh list, unique IDs, groups, aliases, empty searches and mutations');
+console.log('PART_CATALOGUE_OK: all 126 props; exact mesh list, unique IDs, groups, aliases, empty searches and mutations');

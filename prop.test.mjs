@@ -17,7 +17,7 @@ function inspect(root){
  });
  assert(triangles>=12&&triangles<100000);assert(meshes>1);const b=new T.Box3().setFromObject(root);const v=b.getSize(new T.Vector3());assert(v.toArray().every(x=>Number.isFinite(x)&&x>0&&x<20));assert(Math.abs(b.min.y)<.0001,'not grounded');return{triangles,meshes,dimensions:v.toArray(),signature:hash.digest('hex')};
 }
-assert.equal(Object.keys(PROP_PRESETS).length,72);assert.equal(Object.keys(PROP_CATEGORIES).length,9);
+assert.equal(Object.keys(PROP_PRESETS).length,126);assert.equal(Object.keys(PROP_CATEGORIES).length,18);
 assert.equal(normalizeProp({type:'oops',scale:99}).scale,3);
 for(const [type,p] of Object.entries(PROP_PRESETS)){
  const {root}=buildPropGeometry(p),a=inspect(root);
@@ -32,5 +32,5 @@ for(const [type,p] of Object.entries(PROP_PRESETS)){
  if(target){const dir=path.join(target,p.category);await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(target,entry.path),Buffer.from(bytes));}
  console.log('PROP_OK',type,a.triangles,a.meshes,bytes.byteLength);
 }
-if(target){await fs.mkdir(target,{recursive:true});await fs.writeFile(path.join(target,'catalog.json'),JSON.stringify({version:'0.9.0',units:'metres',categories:PROP_CATEGORIES,models:manifest},null,2));await fs.writeFile(path.join(target,'README.txt'),'FORGE Character Studio 0.9 — 72 оригинальных процедурных GLB\nМасштаб: метры; основание установлено на Y=0, материалы PBR. Импортируйте в Godot, Blender, Unity или Unreal. Статичные стилизованные ассеты, физику и коллайдеры добавляйте в движке. catalog.json содержит размеры, треугольники и путь каждого файла.\n');}
-console.log('ALL_72_PROPS_OK',signatures.size,manifest.reduce((a,m)=>a+m.bytes,0));
+if(target){await fs.mkdir(target,{recursive:true});await fs.writeFile(path.join(target,'catalog.json'),JSON.stringify({version:'0.12.0',units:'metres',categories:PROP_CATEGORIES,models:manifest},null,2));await fs.writeFile(path.join(target,'README.txt'),'FORGE Character Studio 0.12 — 126 оригинальных процедурных GLB\nМасштаб: метры; основание установлено на Y=0, материалы PBR. Импортируйте в Godot, Blender, Unity или Unreal. Статичные стилизованные ассеты, физику и коллайдеры добавляйте в движке. catalog.json содержит размеры, треугольники и путь каждого файла.\n');}
+console.log('ALL_126_PROPS_OK',signatures.size,manifest.reduce((a,m)=>a+m.bytes,0));
