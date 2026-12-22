@@ -76,7 +76,7 @@ export function createForgeServer({vaultDir=defaultVault,fetchImpl=fetch,root=RO
  async function verify(p,pass){if(now()-lastFailure>60000)failures=0;if(failures>=5)throw fail(429,'Слишком много неверных попыток. Подожди минуту.');try{let key=decryptKey(p,await readRecord(p),pass);failures=0;return key}catch(e){failures++;lastFailure=now();throw e}}
  function origin(){return 'http://127.0.0.1:'+server.address().port}
  async function serve(req,res,pathname){
- const allowed={'/':'index.html','/index.html':'index.html','/studio.css':'studio.css','/studio.js':'studio.js','/concept.js':'concept.js','/api.js':'api.js'};
+ const allowed={'/':'index.html','/index.html':'index.html','/studio.css':'studio.css','/studio.js':'studio.js','/concept.js':'concept.js','/api.js':'api.js','/dictation.js':'dictation.js'};
  let source=allowed[pathname];if(source){let body=await fs.readFile(path.join(root,source));if(source==='index.html'){let html=body.toString('utf8').replace('https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js','/vendor/three/build/three.module.js').replace('https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/','/vendor/three/examples/jsm/');body=Buffer.from(html)}const type=source.endsWith('.html')?'text/html; charset=utf-8':source.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8';res.writeHead(200,{'Content-Type':type});res.end(body);return}
  // Only serve the locally installed Three.js module subtree, never vault data.
  if(pathname.startsWith('/vendor/three/')&&/^\/vendor\/three\/(?:build|examples\/jsm)\/[a-zA-Z0-9._/-]+\.js$/.test(pathname)){
