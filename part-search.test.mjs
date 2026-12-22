@@ -9,7 +9,7 @@ assert(start>=0&&end>start,'catalogue functions exist');
 const fields=new Map();
 class Option{constructor(text,value){this.text=String(text);this.label=this.text;this.value=String(value)}}
 const $=id=>{if(!fields.has(id))fields.set(id,{value:'',hidden:false,disabled:false,textContent:'',options:[],replaceChildren(...args){this.options=args;this.value=''}});return fields.get(id)};
-const ctx=vm.createContext({model:null,part:null,partList:[],partRest:new WeakMap(),getTransform:()=>({}),$,Option});
+const ctx=vm.createContext({model:null,part:null,partList:[],partRest:new WeakMap(),getTransform:()=>({}),customEmptyState:()=>{},$,Option});
 vm.runInContext(source.slice(start,end),ctx);
 const run=s=>vm.runInContext(s,ctx);
 function init(root){ctx.model=root;ctx.part=null;$('part-search').value='';$('part-group').value='';run('partPopulate()')}

@@ -544,15 +544,15 @@ function setAsset(root,animations,name,demo=false,parts=null){
   holder.position.set(0,0,0); holder.scale.setScalar(1);model=root;holder.add(model);clips=animations||[];sampleParts=parts;currentName=name;mixer=new T.AnimationMixer(model);mixer.addEventListener('finished',e=>{if(e.action===action){setPlaying(false);updateTime()}});action=null;materials=[];originals=new Map();
   let triangles=0;
   model.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;if(o.geometry?.attributes.position)triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m&&!materials.includes(m)){materials.push(m);originals.set(m,{color:m.color?.clone(),roughness:m.roughness,metalness:m.metalness})}}});
-  $('model-name').textContent=name;$('model-type').textContent=demo?(root.userData.characterRig?'Конструктор · своя модель':'Демо · оригинальная геометрия'):root.userData.buildingSpec?'Конструктор · здание':root.userData.propSpec?'Конструктор · предмет':'Импортированный glTF';$('triangles').textContent=Math.round(triangles).toLocaleString('ru');$('materials').textContent=materials.length;$('animations').textContent=clips.length;$('stats').textContent=Math.round(triangles).toLocaleString('ru')+' tris';
+  $('model-name').textContent=name;$('model-type').textContent=demo?(root.userData.characterRig?'Конструктор · своя модель':'Демо · оригинальная геометрия'):root.userData.buildingSpec?'Конструктор · здание':root.userData.propSpec?'Конструктор · предмет':root.userData.forgeCustom?'Своя модель · с нуля':'Импортированный glTF';$('triangles').textContent=Math.round(triangles).toLocaleString('ru');$('materials').textContent=materials.length;$('animations').textContent=clips.length;$('stats').textContent=Math.round(triangles).toLocaleString('ru')+' tris';
   $('material').replaceChildren(...materials.map((m,i)=>new Option(m.name||'Материал '+(i+1),i)));$('clip').replaceChildren(...(clips.length?clips.map((c,i)=>new Option(c.name||'Clip '+(i+1),i)):[new Option('Нет анимаций','')]));
   
   $('clip').disabled=!clips.length&&!demo;
-  $('motion-hint').textContent=demo?'10 движений + Ragdoll · гравитация и столкновение с полом':clips.length?'Доступные клипы из импортированного GLB':root.userData.buildingSpec?'Статичный архитектурный ассет · экспорт в метрах':root.userData.propSpec?'Статичный предмет окружения · экспорт в метрах':'У модели нет клипов. Добавь скелет и анимации в Blender; автоматического переноса движений пока нет.';
-  syncMaterial();buildExpressions();fit();rigState=makeRig(model,demo,holder.scale.y);setRigUI();$('rig-panel').hidden=!!(root.userData.buildingSpec||root.userData.propSpec);selectClip(0);partNewAsset();msg((demo?'Готово · демонстрационный персонаж':'Импортировано: '+name)+(software?' · CPU-просмотр (упрощено)':''));
+  $('motion-hint').textContent=demo?'10 движений + Ragdoll · гравитация и столкновение с полом':clips.length?'Доступные клипы из импортированного GLB':root.userData.buildingSpec?'Статичный архитектурный ассет · экспорт в метрах':root.userData.propSpec?'Статичный предмет окружения · экспорт в метрах':root.userData.forgeCustom?'Собственная статичная модель · экспорт в метрах':'У модели нет клипов. Добавь скелет и анимации в Blender; автоматического переноса движений пока нет.';
+  syncMaterial();buildExpressions();fit();rigState=makeRig(model,demo,holder.scale.y);setRigUI();$('rig-panel').hidden=!!(root.userData.buildingSpec||root.userData.propSpec||root.userData.forgeCustom);selectClip(0);partNewAsset();msg((demo?'Готово · демонстрационный персонаж':'Импортировано: '+name)+(software?' · CPU-просмотр (упрощено)':''));
 }
-function fit(){if(!model)return;if(ragdoll){setView('iso');return;}holder.position.set(0,0,0);holder.scale.setScalar(1);holder.updateMatrixWorld(true);const b=new T.Box3().setFromObject(model);if(b.isEmpty())return;const size=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3());const s=2.8/Math.max(size.x,size.y,size.z,.0001);holder.scale.setScalar(s);holder.position.set(-c.x*s,-b.min.y*s,-c.z*s);viewCenter.set(0,size.y*s*.51,0);frameRadius=Math.max(2.4,size.length()*s);setView('iso');}
-function setView(which){const dir={front:[0,.13,1],side:[1,.13,0],back:[0,.13,-1],iso:(model?.userData.buildingSpec||model?.userData.propSpec)?[.75,.65,1]:[.55,.22,1]}[which];const aspect=Math.max(.4,camera.aspect);let d=frameRadius*1.6/Math.min(1,aspect);camera.position.copy(viewCenter).add(new T.Vector3(...dir).normalize().multiplyScalar(d));controls.target.copy(viewCenter);controls.minDistance=frameRadius*.35;controls.maxDistance=frameRadius*7;controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===which))}
+function fit(){if(!model)return;if(ragdoll){setView('iso');return;}holder.position.set(0,0,0);holder.scale.setScalar(1);holder.updateMatrixWorld(true);const b=new T.Box3().setFromObject(model);if(b.isEmpty()){viewCenter.set(0,.35,0);frameRadius=2.4;setView('iso');return;}const size=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3());const s=2.8/Math.max(size.x,size.y,size.z,.0001);holder.scale.setScalar(s);holder.position.set(-c.x*s,-b.min.y*s,-c.z*s);viewCenter.set(0,size.y*s*.51,0);frameRadius=Math.max(2.4,size.length()*s);setView('iso');}
+function setView(which){const dir={front:[0,.13,1],side:[1,.13,0],back:[0,.13,-1],iso:(model?.userData.buildingSpec||model?.userData.propSpec||model?.userData.forgeCustom)?[.75,.65,1]:[.55,.22,1]}[which];const aspect=Math.max(.4,camera.aspect);let d=frameRadius*1.6/Math.min(1,aspect);camera.position.copy(viewCenter).add(new T.Vector3(...dir).normalize().multiplyScalar(d));controls.target.copy(viewCenter);controls.minDistance=frameRadius*.35;controls.maxDistance=frameRadius*7;controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===which))}
 function setPlaying(value){
   isPlaying=value;
   if(ragdoll&&value&&ragdoll.time>=ragdoll.duration)ragdoll.reset();
@@ -688,9 +688,9 @@ function bindProps(){
 }
 
 function loadDemo(){generation++;const {root,clips,parts}=buildSample();setAsset(root,clips,'MILO / 01',true,parts)}
-async function importFiles(list){const files=Array.from(list);const source=files.find(f=>/\.glb$/i.test(f.name))||files.find(f=>/\.gltf$/i.test(f.name));if(!source){msg('Выбери .glb или .gltf вместе с его ресурсами.',true);return}let ticket=++generation;msg('Импортирую '+source.name+'…');let urls=new Map();const manager=new T.LoadingManager();for(const f of files){urls.set(f.name,URL.createObjectURL(f))}manager.setURLModifier(url=>{if(url.startsWith('data:')||url.startsWith('blob:'))return url;const name=decodeURIComponent(url.split('/').pop());return urls.get(name)||url});try{const data=await source.arrayBuffer();const gltf=await new GLTFLoader(manager).parseAsync(data,'');if(ticket!==generation){dispose(gltf.scene);return}setAsset(gltf.scene,gltf.animations,source.name.replace(/\.[^.]+$/,''))}catch(e){if(ticket===generation)msg('Не удалось импортировать. Проверь GLB или приложи текстуры и BIN. '+e.message,true)}finally{urls.forEach(URL.revokeObjectURL);$('files').value=''}}
+async function importFiles(list){const files=Array.from(list);const source=files.find(f=>/\.glb$/i.test(f.name))||files.find(f=>/\.gltf$/i.test(f.name));if(!source){msg('Выбери .glb или .gltf вместе с его ресурсами.',true);return}let ticket=++generation;msg('Импортирую '+source.name+'…');let urls=new Map();const manager=new T.LoadingManager();for(const f of files){urls.set(f.name,URL.createObjectURL(f))}manager.setURLModifier(url=>{if(url.startsWith('data:')||url.startsWith('blob:'))return url;const name=decodeURIComponent(url.split('/').pop());return urls.get(name)||url});try{const data=await source.arrayBuffer();const gltf=await new GLTFLoader(manager).parseAsync(data,'');if(ticket!==generation){dispose(gltf.scene);return}if(!gltf.animations.length&&gltf.scene.children.some(o=>o.userData.forgeCustom))gltf.scene.userData.forgeCustom=true;setAsset(gltf.scene,gltf.animations,source.name.replace(/\.[^.]+$/,''))}catch(e){if(ticket===generation)msg('Не удалось импортировать. Проверь GLB или приложи текстуры и BIN. '+e.message,true)}finally{urls.forEach(URL.revokeObjectURL);$('files').value=''}}
 function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
-async function exportModel(){if(!model)return;const b=$('export');b.disabled=true;const wasPlaying=isPlaying;isPlaying=false;const exported=model,physics=ragdoll;if(physics)physics.restore();const name=currentName.replace(/[^\p{L}\p{N}_-]+/gu,'-');try{msg('Собираю GLB…');const result=await new GLTFExporter().parseAsync(exported,{binary:true,animations:clips,onlyVisible:false});download(new Blob([result],{type:'model/gltf-binary'}),name+'.glb');msg('GLB экспортирован · '+(result.byteLength/1024/1024).toFixed(2)+' MB')}catch(e){msg('Ошибка экспорта: '+e.message,true)}finally{if(physics&&ragdoll===physics)physics.apply();isPlaying=wasPlaying;b.disabled=false}}
+async function exportModel(){if(!model||!partList.length)return;const b=$('export');b.disabled=true;const wasPlaying=isPlaying;isPlaying=false;const exported=model,physics=ragdoll;if(physics)physics.restore();const name=currentName.replace(/[^\p{L}\p{N}_-]+/gu,'-');try{msg('Собираю GLB…');const result=await new GLTFExporter().parseAsync(exported,{binary:true,animations:clips,onlyVisible:false});download(new Blob([result],{type:'model/gltf-binary'}),name+'.glb');msg('GLB экспортирован · '+(result.byteLength/1024/1024).toFixed(2)+' MB')}catch(e){msg('Ошибка экспорта: '+e.message,true)}finally{if(physics&&ragdoll===physics)physics.apply();isPlaying=wasPlaying;b.disabled=!partList.length}}
 $('sample').onclick=loadDemo;$('import').onclick=()=>$('files').click();$('files').onchange=e=>importFiles(e.target.files);$('reference').onclick=$('ref-preview').onclick=()=>$('ref-file').click();$('ref-file').onchange=e=>{let f=e.target.files[0];if(!f)return;if(refURL)URL.revokeObjectURL(refURL);refURL=URL.createObjectURL(f);const img=new Image();img.alt='Эскиз персонажа';img.src=refURL;$('ref-preview').replaceChildren(img);msg('Эскиз загружен локально')};
 $('export').onclick=exportModel;$('png').onclick=()=>{renderer.render(scene,camera);renderer.domElement.toBlob(b=>{if(b){download(b,'character-preview.png');msg('PNG экспортирован')}},'image/png')};$('fit').onclick=fit;$('grid').onclick=e=>{grid.visible=!grid.visible;e.currentTarget.setAttribute('aria-pressed',grid.visible)};$('spin').onclick=e=>{controls.autoRotate=!controls.autoRotate;e.currentTarget.setAttribute('aria-pressed',controls.autoRotate)};
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
@@ -788,7 +788,7 @@ function partRenderList(){
  // Keep the search suggestions in the same known group, regardless of partial query.
  const group=$('part-group').value;
  $('part-suggestions').replaceChildren(...partRows.filter(r=>!group||r.group===group).map(r=>new Option(r.label,r.label)));
- return rows;
+ customEmptyState();return rows;
 }
 function partPopulate(){partBuildRows();return partRenderList()}
 function partSearchChanged(){
@@ -830,7 +830,7 @@ function partSyncValues(syncMat=true){
  $('part-dimensions').textContent='Габарит по осям модели: '+sz.toArray().map(x=>Number(x.toPrecision(4))).join(' × ')+' м';
  const locked=partProtected(part);
  for(const id of ['part-apply','part-reset','part-mode',...partAxes.flatMap(ax=>['part-p'+ax,'part-r'+ax,'part-s'+ax])])$(id).disabled=locked;
- $('part-duplicate').disabled=locked;$('part-delete').disabled=!partCanDelete(part);
+ $('part-duplicate').disabled=locked;$('part-delete').disabled=!partCanDelete(part);$('part-name').value=part.name||'';$('part-name').disabled=$('part-rename').disabled=locked||!!(clips.length&&!part.userData.forgeAdded);
   const actual=partLocalSize(part);partAxes.forEach((ax,i)=>{const input=$('part-d'+ax);input.value=Number(actual[i].toPrecision(6));input.disabled=locked||actual[i]<1e-8});$('part-size').disabled=locked;
  if(syncMat){const ms=Array.isArray(part.material)?part.material:[part.material];$('part-slot').replaceChildren(...ms.map((m,i)=>new Option(m?.name||'Слой '+(i+1),i)));partSyncMaterial()}
  $('part-selected').textContent=(part.name||'Mesh')+' · '+(locked?'геометрия связана со скелетом/анимацией; доступен материал':'локальная трансформация');
@@ -843,7 +843,7 @@ function partSelect(n){
  if(part){partBox.setFromObject(part);partSyncValues();if(partGizmo&&$('parts-panel').open&&!partProtected(part)){partGizmo.enabled=true;partGizmo.attach(part)}}
 }
 function partNewAsset(){
- partGizmo?.detach();partBox.visible=false;part=null;partList=[];partRest=new WeakMap();partUndo=[];partRedo=[];partSerial=0;$('part-search').value='';$('part-group').value='';partHistory();partPopulate();partSelect(null);
+ partGizmo?.detach();partBox.visible=false;part=null;partList=[];partRest=new WeakMap();partUndo=[];partRedo=[];partSerial=0;$('part-search').value='';$('part-group').value='';partHistory();partPopulate();partSelect(null);customEmptyState();
  if($('parts-panel').open) $('parts-panel').open=false;
 }
 function partEditBegin(){
@@ -852,7 +852,7 @@ function partEditBegin(){
  if(partGizmo)partGizmo.enabled=true;partPopulate();partSelect(part);
 }
 function partEditEnd(){partGizmo?.detach();if(partGizmo)partGizmo.enabled=false;partBox.visible=false;controls.enabled=true}
-function partAfterMutation(n){model.updateMatrixWorld(true);partRefreshStats();partPopulate();partSelect(n&&partList.includes(n)?n:null)}
+function partAfterMutation(n){const wasEmpty=!partList.length;model.updateMatrixWorld(true);partRefreshStats();partPopulate();if(wasEmpty!==!partList.length)fit();partSelect(n&&partList.includes(n)?n:null);customEmptyState()}
 function partTransformApply(){
  if(!part||partProtected(part))return;
  const n=part,before=getTransform(n),p=[],r=[],s=[];
@@ -882,32 +882,125 @@ function partPaint(){
 }
 function partUnique(base){let name;do{name='Forge_'+base+'_'+(++partSerial)}while(model.getObjectByName(name));return name}
 function partAddNode(n,parent){
- parent.add(n);n.userData.forgeAdded=true;partRest.set(n,getTransform(n));
+ if(n.parent!==parent)parent.add(n);n.userData.forgeAdded=true;partRest.set(n,getTransform(n));
  partRecord({undo:()=>parent.remove(n),redo:()=>parent.add(n),node:n});partAfterMutation(n);
 }
 function partDuplicate(){
  if(!part||partProtected(part))return;
- const n=part.clone(false);n.geometry=part.geometry.clone();n.material=Array.isArray(part.material)?part.material.map(m=>m.clone()):part.material.clone();n.name=partUnique('Copy');
+ const n=part.clone(false);n.geometry=part.geometry.clone();n.material=Array.isArray(part.material)?part.material.map(m=>m.clone()):part.material.clone();n.name=uniquePartName(part.name+' — копия','Копия');
  part.geometry.computeBoundingBox();const width=part.geometry.boundingBox.getSize(new T.Vector3()).x*Math.abs(part.scale.x);
  n.position.x+=Math.max(width*.9,.001);partAddNode(n,part.parent);msg('Создана отдельная копия детали.');
 }
 function partDelete(){
  if(!partCanDelete(part))return;
- const n=part,parent=n.parent;if(partList.length<=1)return msg('Нельзя удалить последнюю деталь модели.',true);
+ const n=part,parent=n.parent;if(partList.length<=1&&!model.userData.forgeCustom)return msg('Нельзя удалить последнюю деталь модели.',true);
  const index=parent.children.indexOf(n);parent.remove(n);
  partRecord({undo:()=>{parent.add(n);const i=parent.children.indexOf(n);parent.children.splice(i,1);parent.children.splice(index,0,n)},redo:()=>parent.remove(n),node:n});partAfterMutation(null);msg('Деталь удалена. Можно отменить.');
 }
+
+// Empty-scene modeling and independent primitive/profile builders.
+let profilePoints=[];
+const PRIMITIVE_LABELS={box:'Куб',sphere:'Сфера',cylinder:'Цилиндр',cone:'Конус',torus:'Кольцо',capsule:'Капсула',pyramid:'Пирамида',hemisphere:'Полусфера',tube:'Труба',disc:'Диск',octahedron:'Октаэдр',icosahedron:'Икосаэдр',plane:'Плоскость',profile:'Контур'};
+function validateProfile(points){
+ if(points.length<3||points.length>64)return 'Нужно от 3 до 64 точек.';
+ if(points.some(p=>!Array.isArray(p)||p.length!==2||p.some(x=>!Number.isFinite(x))))return 'Неверные координаты.';
+ const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]),on=(a,b,c)=>Math.abs(cross(a,b,c))<1e-8&&c[0]>=Math.min(a[0],b[0])-1e-8&&c[0]<=Math.max(a[0],b[0])+1e-8&&c[1]>=Math.min(a[1],b[1])-1e-8&&c[1]<=Math.max(a[1],b[1])+1e-8;
+ let area=0;
+ for(let i=0;i<points.length;i++){
+  const a=points[i],b=points[(i+1)%points.length];if(Math.hypot(a[0]-b[0],a[1]-b[1])<.001)return 'Две соседние точки совпадают.';
+  area+=a[0]*b[1]-b[0]*a[1];
+  for(let j=i+2;j<points.length;j++){if(i===0&&j===points.length-1)continue;const c=points[j],d=points[(j+1)%points.length];
+   if(cross(a,b,c)*cross(a,b,d)<0&&cross(c,d,a)*cross(c,d,b)<0||on(a,b,c)||on(a,b,d)||on(c,d,a)||on(c,d,b))return 'Контур пересекает сам себя. Удали последнюю точку или нарисуй заново.';
+  }
+ }
+ if(Math.abs(area)<1)return 'Контур слишком маленький или плоский.';
+ return '';
+}
+function makePrimitiveGeometry(type,points=[],depthRatio=.2){
+ let g;
+ switch(type){
+ case 'box':g=new T.BoxGeometry(1,1,1);break;
+ case 'sphere':g=new T.SphereGeometry(.5,32,24);break;
+ case 'cylinder':g=new T.CylinderGeometry(.5,.5,1,40);break;
+ case 'cone':g=new T.ConeGeometry(.5,1,40);break;
+ case 'torus':g=new T.TorusGeometry(.36,.14,18,48);break;
+ case 'capsule':g=new T.CapsuleGeometry(.25,.5,10,32);break;
+ case 'pyramid':g=new T.ConeGeometry(.5,1,4,1);g.rotateY(Math.PI/4);break;
+ case 'hemisphere':{const p=[new T.Vector2(0,0),new T.Vector2(.5,0)];for(let i=1;i<=16;i++){const a=i/16*Math.PI/2;p.push(new T.Vector2(Math.cos(a)*.5,Math.sin(a)*.5))}g=new T.LatheGeometry(p,40);break}
+ case 'tube':g=new T.LatheGeometry([[.36,-.5],[.5,-.5],[.5,.5],[.36,.5],[.36,-.5]].map(p=>new T.Vector2(...p)),40);break;
+ case 'disc':g=new T.CylinderGeometry(.5,.5,.1,48);break;
+ case 'octahedron':g=new T.OctahedronGeometry(.5);break;
+ case 'icosahedron':g=new T.IcosahedronGeometry(.5);break;
+ case 'plane':g=new T.PlaneGeometry(1,1);g.rotateX(-Math.PI/2);break;
+ case 'profile':{
+  const invalid=validateProfile(points);if(invalid)throw Error(invalid);
+  if(!Number.isFinite(depthRatio)||depthRatio<=0)throw Error('Неверная глубина контура.');
+  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),w=Math.max(...xs)-Math.min(...xs),h=Math.max(...ys)-Math.min(...ys),d=Math.max(w,h);
+  const shape=new T.Shape();points.forEach((p,i)=>{const x=(p[0]-Math.min(...xs))/d,y=(Math.max(...ys)-p[1])/d;if(i===0)shape.moveTo(x,y);else shape.lineTo(x,y)});shape.closePath();
+  g=new T.ExtrudeGeometry(shape,{depth:depthRatio,bevelEnabled:false,steps:1});break;
+ }
+ default:throw Error('Неизвестный тип формы.');
+ }
+ g.center();g.computeBoundingBox();g.computeBoundingSphere();return g;
+}
+function updateProfileUI(){
+ $('profile-controls').hidden=$('part-primitive').value!=='profile';
+ $('profile-polygon').setAttribute('points',profilePoints.map(p=>p.join(',')).join(' '));
+ const svgNS='http://www.w3.org/2000/svg';$('profile-dots').replaceChildren(...profilePoints.map(p=>{const c=document.createElementNS(svgNS,'circle');c.setAttribute('cx',p[0]);c.setAttribute('cy',p[1]);c.setAttribute('r','2.3');c.setAttribute('fill','#ffe1a0');return c}));
+ $('profile-count').textContent='Точек: '+profilePoints.length+(profilePoints.length<3?' (нужно не менее 3)':'');
+}
+function uniquePartName(raw,fallback,except=null){
+ const base=(raw||'').trim().slice(0,64)||fallback;let name=base,n=1;
+ const occupied=x=>{let taken=false;model.traverse(o=>{if(o!==except&&o.name===x)taken=true});return taken};
+ while(occupied(name))name=base+' '+(++n);return name;
+}
+function partRename(){
+ if(!part||partProtected(part)||clips.length&&!part.userData.forgeAdded)return;
+ const n=part,before=n.name,next=uniquePartName($('part-name').value,before||'Деталь',n);
+ if(next===before)return;n.name=next;
+ partRecord({undo:()=>n.name=before,redo:()=>n.name=next,node:n});partAfterMutation(n);msg('Деталь переименована.');
+}
+function customEmptyState(){
+ const custom=!!model?.userData.forgeCustom,empty=!partList.length;
+ $('custom-empty').hidden=!(custom&&empty);$('export').disabled=empty;
+ if(empty){$('part-no-results').hidden=false;$('part-no-results').textContent=custom?'Сцена пустая. Добавь геометрию выше.':'В модели нет отдельных mesh-деталей.'}
+ else $('part-no-results').textContent='Нет совпадений. Нажми «Показать все», чтобы вернуться к каталогу.';
+}
+function createCustom(name,size){
+ const root=new T.Group();root.name=name;root.userData.forgeCustom=true;generation++;
+ setAsset(root,[],name);$('part-new-size').value=size;$('part-new-name').value='';$('part-primitive').value='box';$('part-placement').value='side';
+ grid.visible=true;$('grid').setAttribute('aria-pressed','true');$('parts-panel').open=true;$('part-add-panel').open=true;profilePoints=[];updateProfileUI();customEmptyState();
+ msg('Пустая сцена «'+name+'» · добавь первую деталь.');
+}
+function bindCustom(){
+ const dialog=$('custom-model-dialog');$('create-custom').onclick=()=>dialog.showModal();$('custom-close').onclick=()=>dialog.close();
+ $('custom-model-form').onsubmit=e=>{e.preventDefault();const name=$('custom-name').value.trim(),size=Number($('custom-size').value);if(!name||!Number.isFinite(size)||size<.1||size>10000)return;dialog.close();createCustom(name,size)};
+ $('part-primitive').onchange=updateProfileUI;
+ $('profile-canvas').addEventListener('pointerdown',e=>{if(profilePoints.length>=64)return msg('Не более 64 точек.',true);const svg=$('profile-canvas'),p=svg.createSVGPoint(),matrix=svg.getScreenCTM();if(!matrix)return;p.x=e.clientX;p.y=e.clientY;const local=p.matrixTransform(matrix.inverse());profilePoints.push([Math.round(T.MathUtils.clamp(local.x,0,200)*10)/10,Math.round(T.MathUtils.clamp(local.y,0,150)*10)/10]);updateProfileUI();e.preventDefault()});
+ $('profile-undo').onclick=()=>{profilePoints.pop();updateProfileUI()};$('profile-clear').onclick=()=>{profilePoints=[];updateProfileUI()};$('part-rename').onclick=partRename;
+}
 function partAddPrimitive(){
  if(!model)return;
- const type=$('part-primitive').value;
- const geo={box:()=>new T.BoxGeometry(1,1,1),sphere:()=>new T.SphereGeometry(.5,32,20),cylinder:()=>new T.CylinderGeometry(.5,.5,1,32),cone:()=>new T.ConeGeometry(.5,1,32),torus:()=>new T.TorusGeometry(.36,.14,16,40),capsule:()=>new T.CapsuleGeometry(.25,.5,8,24)}[type]?.();
- if(!geo)return;
- const parent=part&&!part.isSkinnedMesh?part.parent:model;holder.updateMatrixWorld(true);
- const box=new T.Box3().setFromObject(model),sz=box.getSize(new T.Vector3()),d=Math.max(sz.x,sz.y,sz.z,.1)*.18;
- const worldPos=part?new T.Box3().setFromObject(part).getCenter(new T.Vector3()):box.getCenter(new T.Vector3());worldPos.x+=d*.85;
- const n=new T.Mesh(geo,new T.MeshStandardMaterial({name:'Forge / New part',color:0xbac7c7,roughness:.65}));n.name=partUnique(type);n.castShadow=n.receiveShadow=true;
- n.position.copy(parent.worldToLocal(worldPos));const ps=parent.getWorldScale(new T.Vector3());n.scale.set(d/Math.max(Math.abs(ps.x),1e-8),d/Math.max(Math.abs(ps.y),1e-8),d/Math.max(Math.abs(ps.z),1e-8));partAddNode(n,parent);msg('Добавлена новая 3D-деталь.');
+ const type=$('part-primitive').value,size=Number($('part-new-size').value),depth=Number($('profile-depth').value);
+ if(!Number.isFinite(size)||size<.1||size>10000)return msg('Размер должен быть от 0,1 до 10 000 см.',true);
+ if(type==='profile'&&(!Number.isFinite(depth)||depth<.05||depth>10000))return msg('Укажи корректную глубину контура.',true);
+ let geo;try{geo=makePrimitiveGeometry(type,profilePoints,depth/size)}catch(e){return msg(e.message,true)}
+ const isEmpty=!partList.length,custom=model.userData.forgeCustom,parent=custom?model:(part&&!part.isSkinnedMesh?part.parent:model);
+ holder.updateMatrixWorld(true);
+ const d=size/100*holder.scale.x,base=geo.boundingBox.getSize(new T.Vector3()),longest=type==='profile'?Math.max(base.x,base.y):Math.max(base.x,base.y,base.z);
+ const n=new T.Mesh(geo,new T.MeshStandardMaterial({name:'Forge / '+(PRIMITIVE_LABELS[type]||type),color:$('part-new-color').value,roughness:.65,side:type==='plane'?T.DoubleSide:T.FrontSide}));
+ n.name=uniquePartName($('part-new-name').value,PRIMITIVE_LABELS[type]||'Деталь');n.castShadow=n.receiveShadow=true;
+ const ps=parent.getWorldScale(new T.Vector3()),s=d/Math.max(longest,1e-8);n.scale.set(s/Math.max(Math.abs(ps.x),1e-8),s/Math.max(Math.abs(ps.y),1e-8),s/Math.max(Math.abs(ps.z),1e-8));
+ const box=new T.Box3().setFromObject(part||model),place=$('part-placement').value,origin=model.getWorldPosition(new T.Vector3());
+ parent.add(n);n.updateWorldMatrix(true,false);const nb=new T.Box3().setFromObject(n),actual=nb.getSize(new T.Vector3()),nc=nb.getCenter(new T.Vector3());
+ const target=box.isEmpty()?origin.clone():box.getCenter(new T.Vector3());
+ if(isEmpty||place==='origin'){target.copy(origin);target.y+=actual.y/2}
+ else if(place==='top'){target.y=box.max.y+actual.y/2}
+ else if(place==='side'){target.x=box.max.x+actual.x*.65;target.y=origin.y+actual.y/2}
+ const world=n.getWorldPosition(new T.Vector3()).add(target.sub(nc));n.position.copy(parent.worldToLocal(world));n.updateMatrixWorld(true);
+ partAddNode(n,parent);$('part-new-name').value='';msg('Создана отдельная деталь «'+n.name+'».');
 }
+
 function partDoHistory(forward){
  const from=forward?partRedo:partUndo,to=forward?partUndo:partRedo,op=from.pop();if(!op)return;
  (forward?op.redo:op.undo)();to.push(op);partHistory();partAfterMutation(op.node);
@@ -946,5 +1039,5 @@ function bindPartEditor(){
  document.addEventListener('keydown',e=>{if(!$('parts-panel').open||e.target.closest?.('input,select,textarea,button,dialog'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();partDoHistory(e.shiftKey)}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();partDoHistory(true)}});
 }
 
-bindPartEditor();bindRigUI();bindCreator();bindBuilding();bindProps();loadDemo();$('loading').hidden=true;
+bindCustom();bindPartEditor();bindRigUI();bindCreator();bindBuilding();bindProps();loadDemo();$('loading').hidden=true;
 renderer.setAnimationLoop(()=>{let dt=Math.min(.05,clock.getDelta());if(isPlaying&&ragdoll){ragdoll.advance(dt*Number($('speed').value));if(ragdoll.time>=ragdoll.duration){if($('loop').getAttribute('aria-pressed')==='true')ragdoll.reset();else setPlaying(false)}updateTime()}else if(isPlaying&&action){mixer.update(dt);updateTime()}controls.update();if(!software)partDraw();renderer.render(scene,camera);if(software)partDraw();drawRig()});
