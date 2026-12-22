@@ -1,4 +1,4 @@
-import {CHARACTER_PRESETS,normalizeSpec,buildCharacterGeometry} from './character-builder.js?v=0.7.0';
+import {CHARACTER_PRESETS,CHARACTER_LABELS,CHARACTER_DESCRIPTIONS,normalizeSpec,buildCharacterGeometry,BUILDING_PRESETS,normalizeBuilding,buildBuildingGeometry} from './character-builder.js?v=0.8.0';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -542,15 +542,15 @@ function setAsset(root,animations,name,demo=false,parts=null){
   holder.position.set(0,0,0); holder.scale.setScalar(1);model=root;holder.add(model);clips=animations||[];sampleParts=parts;currentName=name;mixer=new T.AnimationMixer(model);mixer.addEventListener('finished',e=>{if(e.action===action){setPlaying(false);updateTime()}});action=null;materials=[];originals=new Map();
   let triangles=0;
   model.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;if(o.geometry?.attributes.position)triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m&&!materials.includes(m)){materials.push(m);originals.set(m,{color:m.color?.clone(),roughness:m.roughness,metalness:m.metalness})}}});
-  $('model-name').textContent=name;$('model-type').textContent=demo?(root.userData.characterRig?'Конструктор · своя модель':'Демо · оригинальная геометрия'):'Импортированный glTF';$('triangles').textContent=Math.round(triangles).toLocaleString('ru');$('materials').textContent=materials.length;$('animations').textContent=clips.length;$('stats').textContent=Math.round(triangles).toLocaleString('ru')+' tris';
+  $('model-name').textContent=name;$('model-type').textContent=demo?(root.userData.characterRig?'Конструктор · своя модель':'Демо · оригинальная геометрия'):root.userData.buildingSpec?'Конструктор · здание':'Импортированный glTF';$('triangles').textContent=Math.round(triangles).toLocaleString('ru');$('materials').textContent=materials.length;$('animations').textContent=clips.length;$('stats').textContent=Math.round(triangles).toLocaleString('ru')+' tris';
   $('material').replaceChildren(...materials.map((m,i)=>new Option(m.name||'Материал '+(i+1),i)));$('clip').replaceChildren(...(clips.length?clips.map((c,i)=>new Option(c.name||'Clip '+(i+1),i)):[new Option('Нет анимаций','')]));
   
   $('clip').disabled=!clips.length&&!demo;
-  $('motion-hint').textContent=demo?'10 движений + Ragdoll · гравитация и столкновение с полом':clips.length?'Доступные клипы из импортированного GLB':'У модели нет клипов. Добавь скелет и анимации в Blender; автоматического переноса движений пока нет.';
-  syncMaterial();buildExpressions();fit();rigState=makeRig(model,demo,holder.scale.y);setRigUI();selectClip(0);msg((demo?'Готово · демонстрационный персонаж':'Импортировано: '+name)+(software?' · CPU-просмотр (упрощено)':''));
+  $('motion-hint').textContent=demo?'10 движений + Ragdoll · гравитация и столкновение с полом':clips.length?'Доступные клипы из импортированного GLB':root.userData.buildingSpec?'Статичный архитектурный ассет · экспорт в метрах':'У модели нет клипов. Добавь скелет и анимации в Blender; автоматического переноса движений пока нет.';
+  syncMaterial();buildExpressions();fit();rigState=makeRig(model,demo,holder.scale.y);setRigUI();$('rig-panel').hidden=!!root.userData.buildingSpec;selectClip(0);msg((demo?'Готово · демонстрационный персонаж':'Импортировано: '+name)+(software?' · CPU-просмотр (упрощено)':''));
 }
 function fit(){if(!model)return;if(ragdoll){setView('iso');return;}holder.position.set(0,0,0);holder.scale.setScalar(1);holder.updateMatrixWorld(true);const b=new T.Box3().setFromObject(model);if(b.isEmpty())return;const size=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3());const s=2.8/Math.max(size.x,size.y,size.z,.0001);holder.scale.setScalar(s);holder.position.set(-c.x*s,-b.min.y*s,-c.z*s);viewCenter.set(0,size.y*s*.51,0);frameRadius=Math.max(2.4,size.length()*s);setView('iso');}
-function setView(which){const dir={front:[0,.13,1],side:[1,.13,0],back:[0,.13,-1],iso:[.55,.22,1]}[which];const aspect=Math.max(.4,camera.aspect);let d=frameRadius*1.6/Math.min(1,aspect);camera.position.copy(viewCenter).add(new T.Vector3(...dir).normalize().multiplyScalar(d));controls.target.copy(viewCenter);controls.minDistance=frameRadius*.35;controls.maxDistance=frameRadius*7;controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===which))}
+function setView(which){const dir={front:[0,.13,1],side:[1,.13,0],back:[0,.13,-1],iso:model?.userData.buildingSpec?[.75,.65,1]:[.55,.22,1]}[which];const aspect=Math.max(.4,camera.aspect);let d=frameRadius*1.6/Math.min(1,aspect);camera.position.copy(viewCenter).add(new T.Vector3(...dir).normalize().multiplyScalar(d));controls.target.copy(viewCenter);controls.minDistance=frameRadius*.35;controls.maxDistance=frameRadius*7;controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===which))}
 function setPlaying(value){
   isPlaying=value;
   if(ragdoll&&value&&ragdoll.time>=ragdoll.duration)ragdoll.reset();
@@ -580,7 +580,7 @@ function seek(time){if(ragdoll){setPlaying(false);ragdoll.seek(time);updateTime(
 function updateTime(){const duration=ragdoll?.duration||action?.getClip().duration||0,time=ragdoll?.time||action?.time||0;$('timeline').value=time;$('time').textContent=time.toFixed(2)+' / '+duration.toFixed(2)+' s'}
 function syncMaterial(){const m=materials[Number($('material').value)];$('material').disabled=!m;$('color').disabled=!m?.color;$('rough').disabled=typeof m?.roughness!=='number';$('metal').disabled=typeof m?.metalness!=='number';$('reset-material').disabled=!m;if(m?.color)$('color').value='#'+m.color.getHexString();if(typeof m?.roughness==='number')$('rough').value=m.roughness;if(typeof m?.metalness==='number')$('metal').value=m.metalness;$('rough-value').textContent=Number($('rough').value).toFixed(2);$('metal-value').textContent=Number($('metal').value).toFixed(2)}
 function slider(title,v,fn,min=0,max=1){const label=document.createElement('label');label.className='range';label.append(document.createTextNode(title));const out=document.createElement('output');out.textContent=v.toFixed(2);label.append(out);const inp=document.createElement('input');Object.assign(inp,{type:'range',min,max,step:.01,value:v});inp.setAttribute('aria-label',title);inp.addEventListener('input',()=>{let x=+inp.value;out.textContent=x.toFixed(2);fn(x)});label.append(inp);return label}
-function buildExpressions(){const e=$('expressions');e.replaceChildren();if(sampleParts){let p=sampleParts;e.append(slider('Веки',1,v=>p.eyes.forEach(o=>o.scale.y=Math.max(.03,v))),slider('Брови',0,v=>p.brows.forEach((o,i)=>o.position.y=(p.browRest?.[i]??.50)+v*.09),-1,1),slider('Улыбка',1,v=>p.mouth.scale.y=.25+v*.75));return}let n=0;model.traverse(o=>{if(!o.morphTargetDictionary||!o.morphTargetInfluences)return;for(const [name,i]of Object.entries(o.morphTargetDictionary)){e.append(slider((o.name?o.name+' / ':'')+name,o.morphTargetInfluences[i],v=>o.morphTargetInfluences[i]=v));n++}});if(!n){const p=document.createElement('p');p.className='hint';p.textContent='У модели нет morph targets. Добавь мимику в Blender и повторно импортируй GLB.';e.append(p)}}
+function buildExpressions(){const e=$('expressions');e.replaceChildren();if(sampleParts){let p=sampleParts;e.append(slider('Веки',1,v=>p.eyes.forEach(o=>o.scale.y=Math.max(.03,v))),slider('Брови',0,v=>p.brows.forEach((o,i)=>o.position.y=(p.browRest?.[i]??.50)+v*.09),-1,1),slider('Улыбка',1,v=>p.mouth.scale.y=.25+v*.75));return}let n=0;model.traverse(o=>{if(!o.morphTargetDictionary||!o.morphTargetInfluences)return;for(const [name,i]of Object.entries(o.morphTargetDictionary)){e.append(slider((o.name?o.name+' / ':'')+name,o.morphTargetInfluences[i],v=>o.morphTargetInfluences[i]=v));n++}});if(!n){const p=document.createElement('p');p.className='hint';p.textContent=model.userData.buildingSpec?'Здание — статичная модель. Материалы доступны в инспекторе.':'У модели нет morph targets. Добавь мимику в Blender и повторно импортируй GLB.';e.append(p)}}
 
 let lastCreatorSpec={...CHARACTER_PRESETS.scout};
 function readCreatorForm(){
@@ -594,7 +594,7 @@ function showCreatorSpec(input){
  for(const k of ['name','type','headwear','skin','primary','accent','trim','eye','height','body','head','arms','legs'])$('create-'+k).value=c[k];
  for(const k of ['armor','backpack','tail'])$('create-'+k).checked=c[k];
  for(const k of ['height','body','head','arms','legs'])$('create-'+k+'-value').textContent=Number($('create-'+k).value).toFixed(2)+'×';
- $('create-description').textContent={scout:'Гуманоид-разведчик: костюм, лицо и снаряжение.',robot:'Механический персонаж: панельный корпус, шарниры, светящиеся глаза.',creature:'Стилизованное существо: органические формы, крупные глаза, уши или рога.'}[c.type];
+ $('create-description').textContent=CHARACTER_DESCRIPTIONS[c.type];
 }
 function createFromSpec(input){
  const {root,parts,spec}=buildCharacterGeometry(input,{mat,ell,group,capsule,bend});
@@ -604,7 +604,7 @@ function createFromSpec(input){
  msg('Создан персонаж '+spec.name+' · 10 анимаций · Ragdoll');
 }
 function bindCreator(){
- const dialog=$('character-create-dialog');$('create-character').onclick=()=>{showCreatorSpec(lastCreatorSpec);$('create-error').textContent='';dialog.showModal()};
+ const dialog=$('character-create-dialog');$('create-type').replaceChildren(...Object.entries(CHARACTER_LABELS).map(([k,v])=>new Option(v,k)));$('create-character').onclick=()=>{showCreatorSpec(lastCreatorSpec);$('create-error').textContent='';dialog.showModal()};
  $('create-close').onclick=()=>dialog.close();
  $('create-type').onchange=e=>showCreatorSpec(CHARACTER_PRESETS[e.target.value]);
  for(const k of ['height','body','head','arms','legs'])$('create-'+k).oninput=e=>$('create-'+k+'-value').textContent=Number(e.target.value).toFixed(2)+'×';
@@ -614,13 +614,43 @@ function bindCreator(){
   p.name=type.toUpperCase()+'-'+Math.floor(10+Math.random()*90);
   p.primary=colors[Math.floor(Math.random()*colors.length)];p.accent=colors[Math.floor(Math.random()*colors.length)];
   p.height=.8+Math.random()*.5;p.body=.8+Math.random()*.5;p.head=.8+Math.random()*.5;p.arms=.8+Math.random()*.5;p.legs=.8+Math.random()*.5;
-  p.headwear=['none','hair','helmet','antenna','ears','horns'][Math.floor(Math.random()*6)];p.armor=Math.random()>.4;p.backpack=Math.random()>.4;p.tail=type==='creature'&&Math.random()>.4;
+  p.headwear=['none','hair','helmet','antenna','ears','horns'][Math.floor(Math.random()*6)];p.armor=Math.random()>.4;p.backpack=Math.random()>.4;p.tail=CHARACTER_PRESETS[type].tail&&Math.random()>.4;
   showCreatorSpec(p);
  };
  $('create-recipe-save').onclick=()=>{const c=readCreatorForm();download(new Blob([JSON.stringify({version:1,character:c},null,2)],{type:'application/json'}),c.name.replace(/[^\p{L}\p{N}_-]+/gu,'-')+'-character.json')};
  $('create-recipe-open').onclick=()=>$('create-recipe-file').click();
  $('create-recipe-file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>100000)throw Error('Слишком большой файл');const json=JSON.parse(await f.text());if(json.version!==1||!json.character||!Object.hasOwn(CHARACTER_PRESETS,json.character.type))throw Error('Это не рецепт Character Studio');showCreatorSpec(json.character);$('create-error').textContent='Рецепт загружен. Нажми «Создать модель».'}catch(err){$('create-error').textContent=err.message}};
  $('create-form').onsubmit=e=>{e.preventDefault();try{createFromSpec(readCreatorForm());dialog.close()}catch(err){$('create-error').textContent='Не удалось построить модель: '+err.message}};
+}
+
+
+let lastBuildingSpec={...BUILDING_PRESETS.cottage,type:'cottage'};
+function readBuildingForm(){
+ const input={name:$('building-name').value,type:$('building-type').value,detail:$('building-detail').checked};
+ for(const k of ['width','depth','levels','wall','roof','trim','glass'])input[k]=$('building-'+k).value;
+ return normalizeBuilding(input);
+}
+function showBuildingSpec(input){
+ const b=normalizeBuilding(input);
+ for(const k of ['name','type','width','depth','levels','wall','roof','trim','glass'])$('building-'+k).value=b[k];
+ $('building-detail').checked=b.detail;
+ for(const k of ['width','depth','levels'])$('building-'+k+'-value').textContent=b[k]+(k==='levels'?'':' м');
+ $('building-description').textContent=BUILDING_PRESETS[b.type].description;
+ // Greenhouse geometry uses height of the arch, not stacked storeys.
+ $('building-levels').disabled=b.type==='greenhouse';
+}
+function bindBuilding(){
+ const dialog=$('building-create-dialog');
+ $('building-type').replaceChildren(...Object.entries(BUILDING_PRESETS).map(([k,v])=>new Option(v.label,k)));
+ $('create-building').onclick=()=>{showBuildingSpec(lastBuildingSpec);$('building-error').textContent='';dialog.showModal()};
+ $('building-close').onclick=()=>dialog.close();
+ $('building-type').onchange=e=>showBuildingSpec({...BUILDING_PRESETS[e.target.value],type:e.target.value});
+ for(const k of ['width','depth','levels'])$('building-'+k).oninput=e=>$('building-'+k+'-value').textContent=e.target.value+(k==='levels'?'':' м');
+ $('building-random').onclick=()=>{const keys=Object.keys(BUILDING_PRESETS),type=keys[Math.floor(Math.random()*keys.length)],p={...BUILDING_PRESETS[type],type};p.width=Math.round(p.width*(.8+Math.random()*.4)*2)/2;p.depth=Math.round(p.depth*(.8+Math.random()*.4)*2)/2;p.name=p.name+' '+Math.floor(10+Math.random()*90);showBuildingSpec(p)};
+ $('building-save').onclick=()=>{const b=readBuildingForm();download(new Blob([JSON.stringify({version:1,building:b},null,2)],{type:'application/json'}),b.name.replace(/[^\p{L}\p{N}_-]+/gu,'-')+'-building.json')};
+ $('building-open').onclick=()=>$('building-file').click();
+ $('building-file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>100000)throw Error('Слишком большой файл');const json=JSON.parse(await f.text());if(json.version!==1||!json.building||!Object.hasOwn(BUILDING_PRESETS,json.building.type))throw Error('Это не рецепт здания');showBuildingSpec(json.building);$('building-error').textContent='Рецепт загружен.'}catch(err){$('building-error').textContent=err.message}};
+ $('building-form').onsubmit=e=>{e.preventDefault();try{const {root,spec}=buildBuildingGeometry(readBuildingForm());generation++;setAsset(root,[],spec.name);lastBuildingSpec=spec;msg('Создано здание '+spec.name+' · статичный GLB');dialog.close()}catch(err){$('building-error').textContent='Не удалось построить модель: '+err.message}};
 }
 
 function loadDemo(){generation++;const {root,clips,parts}=buildSample();setAsset(root,clips,'MILO / 01',true,parts)}
@@ -643,5 +673,5 @@ const presets={studio:['#60686c',0xffead5,3.8,0x99dbff,2.4,2.2],warm:['#756357',
 document.querySelectorAll('[data-light]').forEach(b=>b.onclick=()=>{const p=presets[b.dataset.light];scene.background.set(p[0]);floor.material.color.set(p[0]);$('background').value=p[0];key.color.setHex(p[1]);key.intensity=p[2];rim.color.setHex(p[3]);rim.intensity=p[4];hemi.intensity=p[5];document.querySelectorAll('[data-light]').forEach(x=>x.classList.toggle('active',x===b))});$('exposure').oninput=e=>{renderer.toneMappingExposure=+e.target.value;$('exposure-value').textContent=(+e.target.value).toFixed(2)};$('background').oninput=e=>{scene.background.set(e.target.value);floor.material.color.set(e.target.value)};
 view.addEventListener('dragover',e=>{e.preventDefault();view.style.outline='2px solid #d3b985'});view.addEventListener('dragleave',()=>view.style.outline='');view.addEventListener('drop',e=>{e.preventDefault();view.style.outline='';importFiles(e.dataTransfer.files)});
 new ResizeObserver(()=>{const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(model)setView('iso');}).observe(view);
-bindRigUI();bindCreator();loadDemo();$('loading').hidden=true;
+bindRigUI();bindCreator();bindBuilding();loadDemo();$('loading').hidden=true;
 renderer.setAnimationLoop(()=>{let dt=Math.min(.05,clock.getDelta());if(isPlaying&&ragdoll){ragdoll.advance(dt*Number($('speed').value));if(ragdoll.time>=ragdoll.duration){if($('loop').getAttribute('aria-pressed')==='true')ragdoll.reset();else setPlaying(false)}updateTime()}else if(isPlaying&&action){mixer.update(dt);updateTime()}controls.update();renderer.render(scene,camera);drawRig()});
