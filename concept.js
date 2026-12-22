@@ -1,7 +1,7 @@
-// Nano Banana workflow. No API key, paid requests, or server uploads.
+// Gemini and ChatGPT concept workflow. No API key, paid requests, or server uploads.
 const markup=`
 <dialog id="concept-studio" class="concept-dialog" aria-labelledby="concept-title">
-  <header class="concept-head"><div><div class="eyebrow">03 / CONCEPT LAB</div><h2 id="concept-title">Nano Banana · Эскиз</h2><p>Бесплатный рабочий процесс на базе твоей подписки Gemini. Генерация происходит в Gemini, эскизы хранятся локально.</p></div><button id="concept-close" type="button" aria-label="Закрыть лабораторию">✕</button></header>
+  <header class="concept-head"><div><div class="eyebrow">03 / CONCEPT LAB</div><h2 id="concept-title">Nano Banana / GPT · Эскиз</h2><p>Генерация в твоём Gemini или ChatGPT. Эскизы импортируются локально, без дополнительных API-запросов.</p></div><button id="concept-close" type="button" aria-label="Закрыть лабораторию">✕</button></header>
   <div class="concept-content">
     <section class="concept-form"><h3>01 / Опиши модель</h3>
       <label for="concept-kind">Тип ассета</label><select id="concept-kind"><option value="character">Персонаж</option><option value="creature">Существо</option><option value="robot">Робот</option><option value="building">Здание / база</option><option value="prop">Предмет / окружение</option></select>
@@ -9,16 +9,16 @@ const markup=`
       <div class="concept-two"><label>Стиль<select id="concept-style"><option value="stylized">Реалистичная стилизация</option><option value="realistic">Реализм / PBR</option><option value="cartoon">Мультяшный 3D</option><option value="lowpoly">Low-poly</option></select></label>
       <label>Ракурс<select id="concept-angle"><option value="front">Спереди · 3D-генератор</option><option value="threequarter">3/4 · концепт</option><option value="side">Сбоку · уточнение</option><option value="back">Сзади · уточнение</option><option value="sheet">Лист из 3 ракурсов</option></select></label></div>
       <label for="concept-notes">Детали (необязательно)</label><input id="concept-notes" maxlength="500" placeholder="Материалы, цвет, детали, ограничения">
-      <label class="concept-check"><input id="concept-consistent" type="checkbox"> Это новый ракурс уже созданного персонажа</label><p class="concept-tip">Для сохранения внешности прикрепи предыдущее изображение в Gemini вручную. Для TRELLIS лучше отдельный чистый ракурс, а не лист из трёх картинок.</p>
+      <label class="concept-check"><input id="concept-consistent" type="checkbox"> Это новый ракурс уже созданного персонажа</label><p class="concept-tip">Для сохранения внешности прикрепи предыдущее изображение в Gemini или ChatGPT вручную. Для TRELLIS лучше отдельный чистый ракурс, а не лист из трёх картинок.</p>
     </section>
-    <section class="concept-prompt"><h3>02 / Промпт для Gemini</h3><textarea id="concept-output" rows="10" readonly aria-label="Готовый промпт Nano Banana"></textarea>
-      <div class="concept-actions"><button id="concept-copy" class="gold" type="button">Копировать промпт</button><a id="concept-gemini" class="concept-link" href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer">Открыть Gemini ↗</a></div>
-      <p class="concept-tip">Выбери в Gemini инструмент создания изображений / Nano Banana, вставь промпт и сохрани результат. Модель и доступные лимиты определяет твоя подписка.</p>
+    <section class="concept-prompt"><h3>02 / Промпт для Gemini и ChatGPT</h3><textarea id="concept-output" rows="10" readonly aria-label="Готовый промпт для ИИ"></textarea>
+      <div class="concept-actions"><button id="concept-copy" class="gold" type="button">Копировать промпт</button><a id="concept-gemini" class="concept-link" href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer">Открыть Gemini ↗</a><a id="concept-chatgpt" class="concept-link" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Открыть ChatGPT ↗</a></div>
+      <p class="concept-tip">В Gemini выбери создание изображений / Nano Banana, либо открой ChatGPT и попроси создать картинку. Вставь промпт и сохрани PNG. Доступные модели и лимиты определяет твоя подписка.</p>
       <p id="concept-copy-status" role="status" class="concept-result"></p>
     </section>
-    <section class="concept-import"><h3>03 / Верни эскиз в студию</h3><div id="concept-images" class="concept-images"><div id="concept-empty">Нет эскизов. Импортируй PNG, JPG или WebP из Gemini.</div></div>
-      <div class="concept-actions"><button id="concept-upload" type="button" class="primary">＋ Импорт эскизов</button><input id="concept-files" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden><a class="concept-link" href="https://huggingface.co/spaces/microsoft/TRELLIS.2" target="_blank" rel="noopener noreferrer">TRELLIS.2 ↗</a></div>
-      <p class="concept-tip">Нажми «В студию» на нужном эскизе. Для генерации настоящей сетки загрузи его в TRELLIS, скачай GLB, затем импортируй GLB в Character Studio. Картинка сама по себе не является 3D-моделью.</p><p id="concept-import-status" role="status" class="concept-result"></p>
+    <section class="concept-import"><h3>03 / Верни эскиз в студию</h3><div id="concept-images" class="concept-images"><div id="concept-empty">Нет эскизов. Импортируй PNG, JPG или WebP из Gemini / ChatGPT или перетащи файл сюда.</div></div>
+      <div class="concept-actions"><button id="concept-upload" type="button" class="primary">＋ Импорт эскизов</button><button id="concept-paste" type="button">Вставить изображение</button><input id="concept-files" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden><a class="concept-link" href="https://huggingface.co/spaces/microsoft/TRELLIS.2" target="_blank" rel="noopener noreferrer">TRELLIS.2 ↗</a></div>
+      <p class="concept-tip">В ChatGPT скачай изображение или скопируй саму картинку, затем нажми «Вставить изображение». На телефоне при ограничениях браузера скачай файл и выбери «Импорт эскизов». Нажми «В студию» на нужном эскизе. Для генерации настоящей сетки загрузи его в TRELLIS, скачай GLB, затем импортируй GLB в Character Studio. Картинка сама по себе не является 3D-моделью.</p><p id="concept-import-status" role="status" class="concept-result"></p>
     </section></div>
   <footer class="concept-foot"><span>Без API-ключа · без дополнительных API-платежей · файлы только локально</span><button id="concept-done" type="button">Назад в студию</button></footer>
 </dialog>`;
@@ -63,7 +63,7 @@ function refresh(){output.value=makePrompt();c('concept-copy-status').textConten
 ['concept-kind','concept-idea','concept-style','concept-angle','concept-notes','concept-consistent'].forEach(id=>c(id).addEventListener('input',refresh));
 const launcher=c('concept-launch');launcher.addEventListener('click',()=>{refresh();dialog.showModal()});
 c('concept-close').onclick=c('concept-done').onclick=()=>dialog.close();
-c('concept-copy').onclick=async()=>{if(!c('concept-idea').value.trim()){c('concept-copy-status').textContent='Сначала опиши, какой ассет нужен.';c('concept-idea').focus();return}try{await navigator.clipboard.writeText(output.value);c('concept-copy-status').textContent='Промпт скопирован. Открой Gemini и вставь его.'}catch{output.focus();output.select();c('concept-copy-status').textContent='Промпт выделен. Скопируй его через меню устройства.'}};
+c('concept-copy').onclick=async()=>{if(!c('concept-idea').value.trim()){c('concept-copy-status').textContent='Сначала опиши, какой ассет нужен.';c('concept-idea').focus();return}try{await navigator.clipboard.writeText(output.value);c('concept-copy-status').textContent='Промпт скопирован. Открой Gemini или ChatGPT и вставь его.'}catch{output.focus();output.select();c('concept-copy-status').textContent='Промпт выделен. Скопируй его через меню устройства.'}};
 const records=[]; const setStatus=s=>{c('concept-import-status').textContent=s};
 function removeRecord(record){const i=records.indexOf(record);if(i>=0)records.splice(i,1);record.card.remove();URL.revokeObjectURL(record.url);c('concept-empty').hidden=records.length>0;setStatus('Эскиз удалён из локальной коллекции.')}
 function useRecord(record){const input=c('ref-file');try{const transfer=new DataTransfer();transfer.items.add(record.file);input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));dialog.close();setStatus('Эскиз выбран в рабочей области.')}catch{setStatus('Этот браузер не поддерживает перенос файла. Сохрани эскиз и выбери через кнопку «Эскиз».')}}
@@ -71,4 +71,16 @@ function addFile(file){if(!/^(image\/(png|jpeg|webp))$/.test(file.type)||file.si
  const record={file,url:URL.createObjectURL(file)};const card=document.createElement('article');record.card=card;card.className='concept-image';const img=new Image();img.src=record.url;img.alt=file.name;const name=document.createElement('p');name.textContent=file.name;name.title=file.name;const actions=document.createElement('div');actions.className='concept-actions';const use=document.createElement('button');use.type='button';use.className='gold';use.textContent='В студию';use.onclick=()=>useRecord(record);const save=document.createElement('button');save.type='button';save.textContent='Скачать';save.onclick=()=>{const a=document.createElement('a');a.href=record.url;a.download=file.name;a.click()};const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Удалить '+file.name);remove.onclick=()=>removeRecord(record);actions.append(use,save,remove);card.append(img,name,actions);records.push(record);c('concept-images').append(card);c('concept-empty').hidden=true;setStatus('Эскиз добавлен локально. Всего: '+records.length);}
 c('concept-upload').onclick=()=>c('concept-files').click();
 c('concept-files').onchange=e=>{Array.from(e.target.files).forEach(addFile);e.target.value=''};
+
+async function pasteImages(){
+ if(!navigator.clipboard?.read){setStatus('Браузер не предоставляет доступ к изображениям в буфере. Скачай картинку или вставь через Ctrl+V.');return}
+ try{const items=await navigator.clipboard.read();let added=0;
+ for(const item of items){const type=item.types.find(t=>['image/png','image/jpeg','image/webp'].includes(t));if(!type)continue;const blob=await item.getType(type);const ext=type==='image/jpeg'?'jpg':type.split('/')[1];addFile(new File([blob],'copied-sketch-'+Date.now()+'-'+added+'.'+ext,{type}));added++}
+ if(!added)setStatus('В буфере нет картинки. Скопируй именно изображение или скачай файл.')}
+ catch{setStatus('Вставка недоступна или разрешение отклонено. Скачай изображение и выбери «Импорт эскизов».')}
+}
+c('concept-paste').onclick=pasteImages;
+document.addEventListener('paste',e=>{if(!dialog.open)return;const images=Array.from(e.clipboardData?.files||[]).filter(f=>f.type.startsWith('image/'));if(images.length){e.preventDefault();images.forEach(addFile)}});
+const dropZone=c('concept-images');dropZone.addEventListener('dragover',e=>{e.preventDefault();dropZone.style.outline='2px dashed #d3b985'});dropZone.addEventListener('dragleave',()=>dropZone.style.outline='');dropZone.addEventListener('drop',e=>{e.preventDefault();dropZone.style.outline='';Array.from(e.dataTransfer.files).forEach(addFile)});
+
 refresh();
