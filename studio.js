@@ -8,10 +8,35 @@ const $=id=>document.getElementById(id);
 const view=$('viewport'), status=$('status');
 function msg(s,err=false){status.textContent=s;status.classList.toggle('error',err)}
 const scene=new T.Scene();scene.background=new T.Color('#60686c');
-const renderer=new T.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;view.append(renderer.domElement);
+// Reduced CPU preview when the browser cannot create a WebGL context.
+class SoftwarePreview {
+ constructor(){this.domElement=document.createElement('canvas');this.ctx=this.domElement.getContext('2d');this.ratio=1;this.width=1;this.height=1;this.toneMappingExposure=1.1;this.proxies=new WeakMap();this.last=0;this.shadowMap={};}
+ setPixelRatio(r){this.ratio=Math.min(r,1.35)}
+ setSize(w,h){this.width=w;this.height=h;this.domElement.width=Math.max(1,w*this.ratio);this.domElement.height=Math.max(1,h*this.ratio)}
+ setAnimationLoop(fn){const loop=t=>{requestAnimationFrame(loop);if(t-this.last>45){this.last=t;fn()}};requestAnimationFrame(loop)}
+ proxy(g){if(this.proxies.has(g))return this.proxies.get(g);const p=g.parameters||{};let low=g;
+ switch(g.type){case 'SphereGeometry':low=new T.SphereGeometry(p.radius,14,9);break;case 'CapsuleGeometry':low=new T.CapsuleGeometry(p.radius,p.length,4,10);break;case 'ConeGeometry':low=new T.ConeGeometry(p.radius,p.height,16);break;case 'TubeGeometry':low=new T.TubeGeometry(p.path,12,p.radius,5,p.closed);break}
+ this.proxies.set(g,low);return low}
+ render(s,c){
+  if(!this.ctx)return;const ctx=this.ctx,W=this.domElement.width,H=this.domElement.height;ctx.clearRect(0,0,W,H);const bg=s.background?.isColor?s.background:new T.Color('#60686c');ctx.fillStyle=bg.getStyle();ctx.fillRect(0,0,W,H);const grad=ctx.createRadialGradient(W*.5,H*.40,0,W*.5,H*.45,Math.max(W,H)*.65);grad.addColorStop(0,'rgba(255,255,255,.17)');grad.addColorStop(1,'rgba(0,0,0,.24)');ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
+  if(!model)return;s.updateMatrixWorld(true);c.updateMatrixWorld(true);const faces=[],world=new T.Vector3(),v1=new T.Vector3(),v2=new T.Vector3(),normal=new T.Vector3(),light=new T.Vector3(.5,1,.6).normalize(),eye=new T.Vector3();c.getWorldPosition(eye);
+  const ground=new T.Vector3(0,0,0).project(c);if(Number.isFinite(ground.x)){const x=(ground.x+1)*W/2,y=(1-ground.y)*H/2;ctx.save();ctx.translate(x,y);ctx.scale(1,.26);const rad=Math.min(W,H)*.24;const shade=ctx.createRadialGradient(0,0,0,0,0,rad);shade.addColorStop(0,'rgba(0,0,0,.25)');shade.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=shade;ctx.fillRect(-rad,-rad,rad*2,rad*2);ctx.restore()}
+  if(grid.visible){ctx.strokeStyle='rgba(215,220,220,.25)';ctx.lineWidth=1;for(let i=-5;i<=5;i++){for(const pair of [[[i,0,-5],[i,0,5]],[[-5,0,i],[5,0,i]]]){let a=new T.Vector3(...pair[0]).project(c),b=new T.Vector3(...pair[1]).project(c);if(a.z>1||b.z>1)continue;ctx.beginPath();ctx.moveTo((a.x+1)*W/2,(1-a.y)*H/2);ctx.lineTo((b.x+1)*W/2,(1-b.y)*H/2);ctx.stroke()}}}
+  let total=0;model.traverse(o=>{if(o.isMesh&&o.visible){let g=this.proxy(o.geometry);total+=(g.index?.count||g.attributes.position.count)/3}});const skip=Math.max(1,Math.ceil(total/20000));
+  model.traverse(o=>{if(!o.isMesh||!o.visible)return;const g=this.proxy(o.geometry),p=g.attributes.position,idx=g.index,pts=[],worldPts=[],nm=new T.Matrix3().getNormalMatrix(o.matrixWorld);const ns=g.attributes.normal;for(let i=0;i<p.count;i++){world.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);worldPts.push(world.clone());pts.push(world.clone().project(c))}let material=Array.isArray(o.material)?o.material[0]:o.material;const color=material?.color||new T.Color('#a9a9a9');const N=idx?.count||p.count;
+   for(let i=0;i+2<N;i+=3*skip){const a=idx?idx.getX(i):i,b=idx?idx.getX(i+1):i+1,d=idx?idx.getX(i+2):i+2;const A=pts[a],B=pts[b],D=pts[d];if(!A||!B||!D||Math.min(A.z,B.z,D.z)>1)continue;v1.subVectors(worldPts[b],worldPts[a]);v2.subVectors(worldPts[d],worldPts[a]);normal.crossVectors(v1,v2).normalize();if(normal.dot(v1.subVectors(eye,worldPts[a]))<0&&material?.side!==T.DoubleSide)continue;
+     if(ns){normal.fromBufferAttribute(ns,a).add(v1.fromBufferAttribute(ns,b)).add(v2.fromBufferAttribute(ns,d)).applyMatrix3(nm).normalize()}
+     let intensity=(.4+.68*Math.max(0,normal.dot(light)))*Math.min(1.4,this.toneMappingExposure);let rgb=color.clone().multiplyScalar(intensity).getStyle();faces.push({z:(A.z+B.z+D.z)/3,a:A,b:B,d:D,rgb})}});
+  faces.sort((a,b)=>b.z-a.z);const pt=p=>[(p.x+1)*W/2,(1-p.y)*H/2];for(const f of faces){ctx.beginPath();ctx.moveTo(...pt(f.a));ctx.lineTo(...pt(f.b));ctx.lineTo(...pt(f.d));ctx.closePath();ctx.fillStyle=f.rgb;ctx.fill();ctx.strokeStyle=f.rgb;ctx.lineWidth=.65;ctx.stroke()}
+  ctx.fillStyle='rgba(25,28,30,.82)';ctx.fillRect(W-151,47,140,21);ctx.fillStyle='#e3d5b8';ctx.font='11px system-ui';ctx.fillText('CPU PREVIEW / WebGL off',W-145,61)
+ }
+}
+let renderer,software=false;
+try{renderer=new T.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:true})}catch(err){software=true;renderer=new SoftwarePreview()}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;view.append(renderer.domElement);
 const camera=new T.PerspectiveCamera(42,1,.05,1000);camera.position.set(3.1,2.4,5.6);
 const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.autoRotateSpeed=.9;controls.target.set(0,1.3,0);
-const room=new RoomEnvironment(),pmrem=new T.PMREMGenerator(renderer),env=pmrem.fromScene(room,.05);scene.environment=env.texture;room.dispose();pmrem.dispose();
+if(!software){const room=new RoomEnvironment(),pmrem=new T.PMREMGenerator(renderer),env=pmrem.fromScene(room,.05);scene.environment=env.texture;room.dispose();pmrem.dispose();}
 const hemi=new T.HemisphereLight(0xfff5e4,0x69757e,2.2);scene.add(hemi);
 const key=new T.DirectionalLight(0xffead5,3.8);key.position.set(3,6,5);key.castShadow=true;key.shadow.mapSize.set(1024,1024);key.shadow.camera.left=-4;key.shadow.camera.right=4;key.shadow.camera.top=4;key.shadow.camera.bottom=-4;key.shadow.bias=-.0002;scene.add(key);
 const rim=new T.DirectionalLight(0x99dbff,2.4);rim.position.set(-4,3,-4);scene.add(rim);
@@ -78,7 +103,7 @@ function setAsset(root,animations,name,demo=false,parts=null){
   model.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;if(o.geometry?.attributes.position)triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m&&!materials.includes(m)){materials.push(m);originals.set(m,{color:m.color?.clone(),roughness:m.roughness,metalness:m.metalness})}}});
   $('model-name').textContent=name;$('model-type').textContent=demo?'Демо · оригинальная геометрия':'Импортированный glTF';$('triangles').textContent=Math.round(triangles).toLocaleString('ru');$('materials').textContent=materials.length;$('animations').textContent=clips.length;$('stats').textContent=Math.round(triangles).toLocaleString('ru')+' tris';
   $('material').replaceChildren(...materials.map((m,i)=>new Option(m.name||'Материал '+(i+1),i)));$('clip').replaceChildren(...(clips.length?clips.map((c,i)=>new Option(c.name||'Clip '+(i+1),i)):[new Option('Нет анимаций','')]));
-  $('clip').disabled=!clips.length;syncMaterial();buildExpressions();fit();selectClip(0);msg(demo?'Готово · демонстрационный персонаж':'Импортировано: '+name);
+  $('clip').disabled=!clips.length;syncMaterial();buildExpressions();fit();selectClip(0);msg((demo?'Готово · демонстрационный персонаж':'Импортировано: '+name)+(software?' · CPU-просмотр (упрощено)':''));
 }
 function fit(){if(!model)return;holder.position.set(0,0,0);holder.scale.setScalar(1);holder.updateMatrixWorld(true);const b=new T.Box3().setFromObject(model);if(b.isEmpty())return;const size=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3());const s=2.8/Math.max(size.x,size.y,size.z,.0001);holder.scale.setScalar(s);holder.position.set(-c.x*s,-b.min.y*s,-c.z*s);viewCenter.set(0,size.y*s*.51,0);frameRadius=Math.max(2.4,size.length()*s);setView('iso');}
 function setView(which){const dir={front:[0,.13,1],side:[1,.13,0],back:[0,.13,-1],iso:[.55,.22,1]}[which];const aspect=Math.max(.4,camera.aspect);let d=frameRadius*1.6/Math.min(1,aspect);camera.position.copy(viewCenter).add(new T.Vector3(...dir).normalize().multiplyScalar(d));controls.target.copy(viewCenter);controls.minDistance=frameRadius*.35;controls.maxDistance=frameRadius*7;controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===which))}
@@ -99,6 +124,6 @@ $('play').onclick=()=>{isPlaying=!isPlaying;if(action)action.paused=!isPlaying;$
 const presets={studio:['#60686c',0xffead5,3.8,0x99dbff,2.4,2.2],warm:['#756357',0xffbe83,4.2,0xfedcb6,1.7,1.7],night:['#293a50',0x86b9ff,2.8,0xf3b568,3.1,.7]};
 document.querySelectorAll('[data-light]').forEach(b=>b.onclick=()=>{const p=presets[b.dataset.light];scene.background.set(p[0]);floor.material.color.set(p[0]);$('background').value=p[0];key.color.setHex(p[1]);key.intensity=p[2];rim.color.setHex(p[3]);rim.intensity=p[4];hemi.intensity=p[5];document.querySelectorAll('[data-light]').forEach(x=>x.classList.toggle('active',x===b))});$('exposure').oninput=e=>{renderer.toneMappingExposure=+e.target.value;$('exposure-value').textContent=(+e.target.value).toFixed(2)};$('background').oninput=e=>{scene.background.set(e.target.value);floor.material.color.set(e.target.value)};
 view.addEventListener('dragover',e=>{e.preventDefault();view.style.outline='2px solid #d3b985'});view.addEventListener('dragleave',()=>view.style.outline='');view.addEventListener('drop',e=>{e.preventDefault();view.style.outline='';importFiles(e.dataTransfer.files)});
-new ResizeObserver(()=>{const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}).observe(view);
+new ResizeObserver(()=>{const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(model)setView('iso');}).observe(view);
 loadDemo();$('loading').hidden=true;
 renderer.setAnimationLoop(()=>{let dt=Math.min(.05,clock.getDelta());if(isPlaying&&action){mixer.update(dt);updateTime()}controls.update();renderer.render(scene,camera)});
