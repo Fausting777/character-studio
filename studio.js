@@ -728,12 +728,81 @@ function partRefreshStats(){
  let count=0;materials=[];model.traverse(o=>{if(!o.isMesh)return;count+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;for(const m of Array.isArray(o.material)?o.material:[o.material])if(m&&!materials.includes(m)){materials.push(m);if(!originals.has(m))originals.set(m,{color:m.color?.clone(),roughness:m.roughness,metalness:m.metalness})}});
  const old=$('material').value;$('material').replaceChildren(...materials.map((m,i)=>new Option(m.name||'Материал '+(i+1),i)));$('material').value=+old<materials.length?old:'0';syncMaterial();$('triangles').textContent=Math.round(count).toLocaleString('ru');$('stats').textContent=Math.round(count).toLocaleString('ru')+' tris';$('materials').textContent=materials.length;
 }
-function partPopulate(){
- partList=[];model?.traverse(o=>{if(o.isMesh&&o.geometry?.attributes.position){partList.push(o);if(!partRest.has(o))partRest.set(o,getTransform(o))}});
- const query=$('part-search').value.toLowerCase().trim();
- $('part-select').replaceChildren(...partList.map((o,i)=>({o,i,label:(o.name||o.material?.name||'Mesh')+' · '+(i+1)})).filter(({o,label})=>o===part||label.toLowerCase().includes(query)||(o.parent?.name||'').toLowerCase().includes(query)).map(({i,label})=>new Option(label,i)));
- $('part-select').value=part?String(partList.indexOf(part)):'';
+// Source of truth: meshes actually present in this model, never a guessed catalogue.
+let partRows=[],partGroups=[];
+const partTranslations={
+ headshell:'Голова',body:'Корпус',belly:'Живот',muzzle:'Морда',nose:'Нос',mouth:'Рот',smile:'Улыбка',
+ eyesocket:'Глазница',eyeball:'Глаз',iris:'Радужка',pupil:'Зрачок',catchlight:'Блик',smalllight:'Малый блик',
+ brow:'Бровь',ear:'Ухо',earinset:'Внутреннее ухо',sideear:'Ухо',longear:'Длинное ухо',cheek:'Щека',
+ horn:'Рог',hornbase:'Основание рога',antenna:'Антенна',antennastem:'Стойка антенны',antennatip:'Конец антенны',
+ torso:'Корпус',head:'Голова',eyel:'Левый глаз',eyer:'Правый глаз',browl:'Левая бровь',browr:'Правая бровь',
+ arml:'Левая рука',armr:'Правая рука',elbowl:'Левый локоть',elbowr:'Правый локоть',legl:'Левая нога',legr:'Правая нога',kneel:'Левое колено',kneer:'Правое колено',
+ upperarm:'Плечо',forearm:'Предплечье',elbowjoint:'Локтевой сустав',shoulderjoint:'Плечевой сустав',shoulderarmor:'Наплечник',paw:'Кисть',finger:'Палец',cuff:'Манжета',
+ thigh:'Бедро',shin:'Голень',foot:'Стопа',toe:'Носок',hipjoint:'Тазобедренный сустав',kneejoint:'Коленный сустав',kneepad:'Наколенник',
+ collar:'Воротник',badge:'Значок',badgecore:'Центр значка',pack:'Рюкзак',packstripe:'Полоска рюкзака',packpanel:'Панель рюкзака',tuft:'Прядь',
+ haircap:'Волосы',hairlock:'Прядь волос',helmetshell:'Шлем',helmetpad:'Накладка шлема',helmetcrest:'Гребень шлема',
+ belt:'Ремень',buckle:'Пряжка',ribplate:'Боковая пластина',tail:'Хвост',tailtip:'Кончик хвоста',sidecanister:'Боковой контейнер',
+ reactorhousing:'Корпус реактора',reactorplate:'Панель реактора',corevent:'Вентиляция реактора',visorhousing:'Корпус визора',visorglass:'Стекло визора',pressurevisor:'Герметичный визор',helmetpressurering:'Кольцо шлема',oxygentank:'Кислородный баллон',airhose:'Воздушный шланг',
+ audiomodule:'Аудиомодуль',bolt:'Болт',signaleye:'Световой глаз',mouthvent:'Вентиляция рта',chestseam:'Шов груди',
+ geometry:'Геометрия',forgebox:'Куб',forgesphere:'Сфера',forgecylinder:'Цилиндр',forgecone:'Конус',forgetorus:'Кольцо',forgecapsule:'Капсула',forgecopy:'Копия'
+};
+function partHumanName(raw){
+ const key=raw.toLowerCase().replace(/[-_ ]/g,'').replace(/\d+$/,'');
+ return partTranslations[key]||raw;
 }
+function partNormalize(text){return text.toLocaleLowerCase('ru').replace(/ё/g,'е').trim()}
+function partBuildRows(){
+ partList=[];model?.traverse(o=>{if(o.isMesh&&o.geometry?.attributes.position){partList.push(o);if(!partRest.has(o))partRest.set(o,getTransform(o))}});
+ partGroups=[];const groupIds=new Map();
+ partRows=partList.map((o,i)=>{
+  const raw=o.name||(Array.isArray(o.material)?o.material[0]?.name:o.material?.name)||'Mesh';
+  const display=partHumanName(raw),name=display===raw?raw:display+' ('+raw+')';
+  let group='';
+  const parent=o.parent;
+  if(parent&&parent!==model){
+   if(!groupIds.has(parent)){const label=parent.name||'Группа '+(partGroups.length+1),path=[];for(let p=parent;p&&p!==model;p=p.parent)path.unshift(partHumanName(p.name||'Группа'));
+    groupIds.set(parent,parent.uuid);partGroups.push({id:groupIds.get(parent),label:path.join(' › ')||label,raw:label});}
+   group=groupIds.get(parent);
+  }
+  const parentLabel=group?partGroups.find(g=>g.id===group).label:'';
+  const label=name+' · '+(i+1);
+  return {o,i,group,label,search:partNormalize([label,raw,parentLabel,parent?.name||''].join(' '))};
+ });
+ const prev=$('part-group').value;$('part-group').replaceChildren(new Option('Все группы',''),...partGroups.map(g=>new Option(g.label,g.id)));
+ $('part-group').value=partGroups.some(g=>g.id===prev)?prev:'';
+ $('part-group-label').hidden=partGroups.length<2;
+ const list=$('part-suggestions');list.replaceChildren(...partRows.map(row=>new Option(row.label,row.label)));
+}
+function partFilterRows(){
+ const q=partNormalize($('part-search').value),group=$('part-group').value;
+ const words=q.split(/\s+/).filter(Boolean);
+ return partRows.filter(r=>(!group||r.group===group)&&words.every(w=>r.search.includes(w)));
+}
+function partRenderList(){
+ const rows=partFilterRows(),count=partRows.length,selected=part?String(partList.indexOf(part)):'';
+ $('part-select').replaceChildren(...rows.map(r=>new Option(r.label,String(r.i))));
+ $('part-select').value=selected; // no implicit first-option selection
+ $('part-count').textContent=rows.length===count?'Всего деталей: '+count:'Найдено: '+rows.length+' из '+count;
+ $('part-no-results').hidden=rows.length>0;
+ $('part-select').disabled=!rows.length;
+ // Keep the search suggestions in the same known group, regardless of partial query.
+ const group=$('part-group').value;
+ $('part-suggestions').replaceChildren(...partRows.filter(r=>!group||r.group===group).map(r=>new Option(r.label,r.label)));
+ return rows;
+}
+function partPopulate(){partBuildRows();return partRenderList()}
+function partSearchChanged(){
+ const rows=partRenderList(),exact=rows.find(r=>partNormalize(r.label)===partNormalize($('part-search').value));
+ if(exact)partSelect(exact.o);
+}
+function partRevealSelection(n){
+ if(!n)return;
+ const row=partRows.find(r=>r.o===n);
+ if(row&&!partFilterRows().includes(row)){
+  $('part-search').value='';$('part-group').value='';partRenderList();
+ }
+}
+
 function partSyncMaterial(){
  const m=part&&(Array.isArray(part.material)?part.material[+$('part-slot').value]:part.material);
  $('part-color').disabled=!m?.color;if(m?.color)$('part-color').value='#'+m.color.getHexString();
@@ -767,14 +836,14 @@ function partSyncValues(syncMat=true){
  $('part-selected').textContent=(part.name||'Mesh')+' · '+(locked?'геометрия связана со скелетом/анимацией; доступен материал':'локальная трансформация');
 }
 function partSelect(n){
- part=n||null;if(part)partPopulate();$('part-properties').hidden=!part;
+ part=n||null;if(part)partRevealSelection(part);partRenderList();$('part-properties').hidden=!part;
  $('part-selected').textContent=part?'':'Выбери деталь';
  $('part-select').value=part?String(partList.indexOf(part)):'';
  partGizmo?.detach();partBox.visible=!!part&&!software&&$('parts-panel').open;
  if(part){partBox.setFromObject(part);partSyncValues();if(partGizmo&&$('parts-panel').open&&!partProtected(part)){partGizmo.enabled=true;partGizmo.attach(part)}}
 }
 function partNewAsset(){
- partGizmo?.detach();partBox.visible=false;part=null;partList=[];partRest=new WeakMap();partUndo=[];partRedo=[];partSerial=0;$('part-search').value='';partHistory();partPopulate();partSelect(null);
+ partGizmo?.detach();partBox.visible=false;part=null;partList=[];partRest=new WeakMap();partUndo=[];partRedo=[];partSerial=0;$('part-search').value='';$('part-group').value='';partHistory();partPopulate();partSelect(null);
  if($('parts-panel').open) $('parts-panel').open=false;
 }
 function partEditBegin(){
@@ -852,7 +921,11 @@ function partDraw(){
 }
 function bindPartEditor(){
  $('parts-panel').addEventListener('toggle',()=>{$('parts-panel').open?partEditBegin():partEditEnd()});
- $('part-search').oninput=partPopulate;$('part-select').onchange=e=>partSelect(partList[+e.target.value]);$('part-clear').onclick=()=>partSelect(null);
+ $('part-search').oninput=partSearchChanged;
+ $('part-search').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const rows=partFilterRows();if(rows.length===1)partSelect(rows[0].o)}};
+ $('part-group').onchange=()=>{$('part-search').value='';partRenderList()};
+ $('part-all').onclick=()=>{$('part-search').value='';$('part-group').value='';partRenderList()};
+ $('part-select').onchange=e=>{if(e.target.value!=='')partSelect(partList[+e.target.value])};$('part-clear').onclick=()=>partSelect(null);
  $('part-mode').onchange=e=>partGizmo?.setMode(e.target.value);
  $('part-size').onclick=partApplySize;$('part-apply').onclick=partTransformApply;$('part-reset').onclick=partTransformReset;$('part-slot').onchange=partSyncMaterial;$('part-paint').onclick=partPaint;
  $('part-undo').onclick=()=>partDoHistory(false);$('part-redo').onclick=()=>partDoHistory(true);$('part-duplicate').onclick=partDuplicate;$('part-delete').onclick=partDelete;$('part-add').onclick=partAddPrimitive;
