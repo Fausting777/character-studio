@@ -75,39 +75,128 @@ function buildSample(){
     eyes.push(e);let b=group(head,s<0?'BrowL':'BrowR',[s*.25,.50,.49]);bend(b,'Brow'+s,[[-.105,-.005,0],[0,.034,.02],[.105,-.005,0]],.018,dark);brows.push(b);
   }
   ell(head,'Nose',[0,.067,.655],[.085,.057,.044],dark);const mouth=group(head,'Mouth',[0,-.025,.616]);bend(mouth,'Smile',[[-.116,.022,0],[-.06,-.035,.023],[0,-.05,.031],[.06,-.035,.023],[.116,.022,0]],.015,dark);
-  let arms=[],legs=[];
+  // Independently articulated elbows and knees for visible pose checks.
   for(const s of [-1,1]){
-    const a=group(torso,s<0?'ArmL':'ArmR',[s*.43,1.27,0]);a.rotation.z=s*.15;
-    capsule(a,'UpperArm'+s,[0,0,0],[s*.23,-.38,.04],.13,bodyMat);ell(a,'Cuff'+s,[s*.22,-.35,.04],[.155,.10,.15],gold);ell(a,'Paw'+s,[s*.25,-.46,.06],[.16,.19,.155],teal);for(let i=0;i<3;i++)ell(a,'Finger'+s+i,[s*.25+(i-1)*.07,-.57,.14],[.04,.061,.042],dark);arms.push(a);
-    const l=group(torso,s<0?'LegL':'LegR',[s*.22,.43,0]);capsule(l,'Shin'+s,[0,0,0],[0,-.28,.02],.15,bodyMat);ell(l,'Foot'+s,[0,-.31,.13],[.19,.13,.26],dark);ell(l,'Toe'+s,[0,-.29,.29],[.15,.095,.105],teal);legs.push(l);
+    const suffix=s<0?'L':'R';
+    const a=group(torso,'Arm'+suffix,[s*.43,1.27,0]);a.rotation.z=s*.15;
+    capsule(a,'UpperArm'+s,[0,0,0],[s*.12,-.22,.02],.13,bodyMat);
+    const elbow=group(a,'Elbow'+suffix,[s*.12,-.22,.02]);
+    ell(elbow,'ElbowJoint'+s,[0,0,0],[.13,.13,.13],bodyMat);
+    capsule(elbow,'Forearm'+s,[0,0,0],[s*.11,-.16,.02],.12,bodyMat);
+    ell(elbow,'Cuff'+s,[s*.10,-.13,.02],[.155,.10,.15],gold);
+    ell(elbow,'Paw'+s,[s*.13,-.24,.04],[.16,.19,.155],teal);
+    for(let i=0;i<3;i++)ell(elbow,'Finger'+s+i,[s*.13+(i-1)*.07,-.35,.12],[.04,.061,.042],dark);
+    const l=group(torso,'Leg'+suffix,[s*.22,.43,0]);
+    capsule(l,'Thigh'+s,[0,0,0],[0,-.17,0],.15,bodyMat);
+    const knee=group(l,'Knee'+suffix,[0,-.17,0]);
+    capsule(knee,'Shin'+s,[0,0,0],[0,-.11,.02],.14,bodyMat);
+    ell(knee,'Foot'+s,[0,-.14,.13],[.19,.13,.26],dark);
+    ell(knee,'Toe'+s,[0,-.12,.29],[.15,.095,.105],teal);
   }
   ell(torso,'Collar',[0,1.57,0],[.38,.10,.35],dark);
   ell(torso,'Badge',[0,1.38,.408],[.105,.10,.04],teal);ell(torso,'BadgeCore',[0,1.38,.448],[.046,.046,.017],gold);
   const backpack=ell(torso,'Pack',[0,1.12,-.36],[.32,.37,.22],teal);ell(torso,'PackStripe',[0,1.12,-.55],[.07,.27,.02],gold);
   // tuft sculpting as small swept geometry rather than a heavy fur system
   for(let i=0;i<5;i++){let p=ell(head,'Tuft'+i,[(i-2)*.10,.77-Math.abs(i-2)*.027,.175],[.085,.19,.095],belly);p.rotation.z=(i-2)*.30}
-  const keys=(name,prop,t,v)=>new T.NumberKeyframeTrack(name+'.'+prop,t,v);
-  const idle=new T.AnimationClip('Idle · дыхание',2.4,[keys('Torso','position[y]',[0,.6,1.2,1.8,2.4],[0,.024,0,.024,0]),keys('Head','rotation[z]',[0,1.2,2.4],[-.025,.025,-.025])]);
-  const walk=new T.AnimationClip('Walk · шаг',1.25,[keys('ArmL','rotation[x]',[0,.3125,.625,.9375,1.25],[0,.46,0,-.46,0]),keys('ArmR','rotation[x]',[0,.3125,.625,.9375,1.25],[0,-.46,0,.46,0]),keys('LegL','rotation[x]',[0,.3125,.625,.9375,1.25],[0,-.48,0,.48,0]),keys('LegR','rotation[x]',[0,.3125,.625,.9375,1.25],[0,.48,0,-.48,0]),keys('Torso','position[y]',[0,.3125,.625,.9375,1.25],[0,.055,0,.055,0])]);
-  const wave=new T.AnimationClip('Wave · приветствие',2.1,[keys('ArmR','rotation[z]',[0,.35,.75,1.15,1.55,2.1],[.15,1.95,1.55,1.95,1.55,.15]),keys('Head','rotation[z]',[0,.6,1.5,2.1],[0,-.1,-.1,0])]);
-  const rot=new T.Euler(),q=new T.Quaternion();
-  // glTF supports quaternion rotation tracks. Convert scalar Euler tracks into whole-quaternion keys.
-  for(const clip of [idle,walk,wave])clip.tracks=clip.tracks.map(tr=>{if(!tr.name.includes('rotation['))return tr;const match=tr.name.match(/^(.*)\.rotation\[([xyz])\]$/);const o=root.getObjectByName(match[1]);const vals=[];for(const value of tr.values){rot.copy(o.rotation);rot[match[2]]=value;q.setFromEuler(rot);vals.push(q.x,q.y,q.z,q.w)}return new T.QuaternionKeyframeTrack(match[1]+'.quaternion',tr.times,vals)}).map(tr=>{if(tr.name!=='Torso.position[y]')return tr;return new T.VectorKeyframeTrack('Torso.position',tr.times,Array.from(tr.values).flatMap(y=>[0,y,0]))});
-  return {root,clips:[idle,walk,wave],parts:{eyes,brows,mouth}};
+  // Sample complete joint rotations in quaternion form for real glTF clips.
+  // Animations are original in-place demo poses, not mocap or automatic retargeting.
+  const joints=['Torso','Head','ArmL','ArmR','ElbowL','ElbowR','LegL','LegR','KneeL','KneeR'].map(n=>root.getObjectByName(n));
+  const rest=joints.map(o=>o.rotation.clone()),tau=Math.PI*2;
+  const makeClip=(name,duration,pose)=>{
+    const frames=Math.ceil(duration*30),times=[],rotations=joints.map(()=>[]),positions=[];
+    for(let i=0;i<=frames;i++){
+      const u=i/frames, p=pose(u,tau*u), rotationsByName=p.r||{};
+      times.push(duration*u);
+      joints.forEach((o,j)=>{
+        o.rotation.copy(rest[j]);
+        const d=rotationsByName[o.name]||[0,0,0];
+        o.rotation.x+=d[0]||0;o.rotation.y+=d[1]||0;o.rotation.z+=d[2]||0;
+        rotations[j].push(...o.quaternion.toArray());
+      });
+      torso.position.set(0,p.y||0,0);
+      // Keep the lowest foot on or above the floor; jumping adds intentional flight.
+      root.updateMatrixWorld(true);
+      const feet=['Foot-1','Foot1','Toe-1','Toe1'];
+      let lowest=Infinity;
+      for(const id of feet){
+        const f=root.getObjectByName(id);
+        const box=new T.Box3().setFromObject(f);
+        lowest=Math.min(lowest,box.min.y);
+      }
+      torso.position.y-=lowest;
+      torso.position.y+=p.air||0;
+      positions.push(...torso.position.toArray());
+    }
+    joints.forEach((o,j)=>o.rotation.copy(rest[j]));torso.position.set(0,0,0);
+    return new T.AnimationClip(name,duration,[
+      ...joints.map((o,j)=>new T.QuaternionKeyframeTrack(o.name+'.quaternion',times,rotations[j])),
+      new T.VectorKeyframeTrack('Torso.position',times,positions)
+    ]);
+  };
+  const gait=(stride,knee,arm,bounce,lean)=>(u,t)=>{
+    const w=Math.sin(t),a=Math.max(0,w),b=Math.max(0,-w);
+    return {air:bounce*Math.abs(w),r:{
+      Torso:[lean,.045*Math.sin(t),.035*Math.cos(t)],Head:[-lean*.7,0,-.025*Math.cos(t)],
+      LegL:[-stride*w,0,0],LegR:[stride*w,0,0],KneeL:[knee*a,0,0],KneeR:[knee*b,0,0],
+      ArmL:[arm*w,0,0],ArmR:[-arm*w,0,0],ElbowL:[-.35-.5*a,0,0],ElbowR:[-.35-.5*b,0,0]
+    }};
+  };
+  const idle=makeClip('Idle · дыхание',2.4,(u,t)=>({air:.012*(1-Math.cos(t)),r:{Head:[.012*Math.sin(t),0,.025*Math.sin(t)]}}));
+  const walk=makeClip('Walk · шаг',1.25,gait(.53,.48,.42,.015,.025));
+  const run=makeClip('Run · бег',.76,gait(.85,.96,.78,.075,.105));
+  const sprint=makeClip('Sprint · спринт',.56,gait(1.02,1.18,.97,.12,.19));
+  const jump=makeClip('Jump · прыжок',1.5,u=>{
+    const flight=Math.max(0,Math.min(1,(u-.23)/.51)),air=.62*4*flight*(1-flight);
+    const dip=u<.23?Math.sin(Math.PI*u/.23):u>.74?Math.sin(Math.PI*(u-.74)/.26):.18*Math.sin(Math.PI*flight);
+    return {air,r:{Torso:[.13*dip,0,0],LegL:[-.64*dip,0,0],LegR:[-.64*dip,0,0],KneeL:[1.15*dip,0,0],KneeR:[1.15*dip,0,0],ArmL:[-1.42*Math.sin(Math.PI*flight)+.4*dip,0,0],ArmR:[-1.42*Math.sin(Math.PI*flight)+.4*dip,0,0],ElbowL:[-.32*dip,0,0],ElbowR:[-.32*dip,0,0]}};
+  });
+  const crouch=makeClip('Crouch · приседание',2,u=>{
+    const d=Math.sin(Math.PI*u)**2;
+    return {r:{Torso:[.28*d,0,0],Head:[-.23*d,0,0],LegL:[-.85*d,0,0],LegR:[-.85*d,0,0],KneeL:[1.48*d,0,0],KneeR:[1.48*d,0,0],ArmL:[-.56*d,0,0],ArmR:[-.56*d,0,0]}};
+  });
+  const strafe=makeClip('Strafe · боковой шаг',1.2,(u,t)=>{
+    const w=Math.sin(t);return {air:.025*Math.abs(w),r:{Torso:[.035,0,.07*w],LegL:[-.16*Math.max(0,w),0,-.32-.22*w],LegR:[-.16*Math.max(0,-w),0,.32-.22*w],KneeL:[.35*Math.max(0,w),0,0],KneeR:[.35*Math.max(0,-w),0,0],ArmL:[0,0,-.14-.13*w],ArmR:[0,0,.14-.13*w]}};
+  });
+  const turn=makeClip('Turn · разворот',1.8,(u,t)=>({air:.025*Math.abs(Math.sin(2*t)),r:{Torso:[0,t,0],LegL:[-.24*Math.sin(2*t),0,0],LegR:[.24*Math.sin(2*t),0,0],KneeL:[.34*Math.max(0,Math.sin(2*t)),0,0],KneeR:[.34*Math.max(0,-Math.sin(2*t)),0,0]}}));
+  const wave=makeClip('Wave · приветствие',2.1,(u,t)=>{const a=Math.sin(Math.PI*u)**.7;return {r:{ArmR:[-.15*a,0,a*(1.55+.24*Math.sin(4*t))],ElbowR:[-.38*a,0,.35*a],Head:[0,0,-.09*a]}}});
+  const cheer=makeClip('Cheer · радость',1.6,(u,t)=>{const a=Math.sin(Math.PI*u)**2;return {air:.24*a,r:{ArmL:[-.3*a,0,-2.05*a],ArmR:[-.3*a,0,2.05*a],ElbowL:[-.35*a,0,0],ElbowR:[-.35*a,0,0],Head:[-.12*a,0,.08*Math.sin(t)],KneeL:[.28*a,0,0],KneeR:[.28*a,0,0]}}});
+  root.updateMatrixWorld(true);
+  return {root,clips:[idle,walk,run,sprint,jump,crouch,strafe,turn,wave,cheer],parts:{eyes,brows,mouth}};
+
 }
 function dispose(obj){const geos=new Set(),mats=new Set(),tex=new Set();obj.traverse(o=>{if(o.geometry)geos.add(o.geometry);for(const m of (Array.isArray(o.material)?o.material:o.material?[o.material]:[])){mats.add(m);for(const v of Object.values(m))if(v?.isTexture)tex.add(v)}});geos.forEach(g=>g.dispose());mats.forEach(m=>m.dispose());tex.forEach(t=>t.dispose())}
 function setAsset(root,animations,name,demo=false,parts=null){
   if(mixer){mixer.stopAllAction();mixer.uncacheRoot(model)}if(model){holder.remove(model);dispose(model)}
-  holder.position.set(0,0,0); holder.scale.setScalar(1);model=root;holder.add(model);clips=animations||[];sampleParts=parts;currentName=name;mixer=new T.AnimationMixer(model);action=null;materials=[];originals=new Map();
+  holder.position.set(0,0,0); holder.scale.setScalar(1);model=root;holder.add(model);clips=animations||[];sampleParts=parts;currentName=name;mixer=new T.AnimationMixer(model);mixer.addEventListener('finished',e=>{if(e.action===action){setPlaying(false);updateTime()}});action=null;materials=[];originals=new Map();
   let triangles=0;
   model.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;if(o.geometry?.attributes.position)triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m&&!materials.includes(m)){materials.push(m);originals.set(m,{color:m.color?.clone(),roughness:m.roughness,metalness:m.metalness})}}});
   $('model-name').textContent=name;$('model-type').textContent=demo?'Демо · оригинальная геометрия':'Импортированный glTF';$('triangles').textContent=Math.round(triangles).toLocaleString('ru');$('materials').textContent=materials.length;$('animations').textContent=clips.length;$('stats').textContent=Math.round(triangles).toLocaleString('ru')+' tris';
   $('material').replaceChildren(...materials.map((m,i)=>new Option(m.name||'Материал '+(i+1),i)));$('clip').replaceChildren(...(clips.length?clips.map((c,i)=>new Option(c.name||'Clip '+(i+1),i)):[new Option('Нет анимаций','')]));
-  $('clip').disabled=!clips.length;syncMaterial();buildExpressions();fit();selectClip(0);msg((demo?'Готово · демонстрационный персонаж':'Импортировано: '+name)+(software?' · CPU-просмотр (упрощено)':''));
+  $('clip').disabled=!clips.length;
+  $('motion-buttons').replaceChildren(...clips.map((c,i)=>{const button=document.createElement('button');button.type='button';button.textContent=(c.name||'Clip '+(i+1)).split(' · ').pop();button.title=c.name;button.dataset.clip=i;button.onclick=()=>{$('clip').value=String(i);selectClip(i);setPlaying(true)};return button}));
+  $('motion-hint').textContent=demo?'10 тестовых движений MILO · на месте · шарнирная модель':clips.length?'Доступные клипы из импортированного GLB':'У модели нет клипов. Добавь скелет и анимации в Blender; автоматического переноса движений пока нет.';
+  syncMaterial();buildExpressions();fit();selectClip(0);msg((demo?'Готово · демонстрационный персонаж':'Импортировано: '+name)+(software?' · CPU-просмотр (упрощено)':''));
 }
 function fit(){if(!model)return;holder.position.set(0,0,0);holder.scale.setScalar(1);holder.updateMatrixWorld(true);const b=new T.Box3().setFromObject(model);if(b.isEmpty())return;const size=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3());const s=2.8/Math.max(size.x,size.y,size.z,.0001);holder.scale.setScalar(s);holder.position.set(-c.x*s,-b.min.y*s,-c.z*s);viewCenter.set(0,size.y*s*.51,0);frameRadius=Math.max(2.4,size.length()*s);setView('iso');}
 function setView(which){const dir={front:[0,.13,1],side:[1,.13,0],back:[0,.13,-1],iso:[.55,.22,1]}[which];const aspect=Math.max(.4,camera.aspect);let d=frameRadius*1.6/Math.min(1,aspect);camera.position.copy(viewCenter).add(new T.Vector3(...dir).normalize().multiplyScalar(d));controls.target.copy(viewCenter);controls.minDistance=frameRadius*.35;controls.maxDistance=frameRadius*7;controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===which))}
-function selectClip(i){if(action)action.stop();action=null;if(clips[i]){action=mixer.clipAction(clips[i]);action.reset().play();action.paused=!isPlaying;action.timeScale=Number($('speed').value);$('timeline').max=Math.max(.001,clips[i].duration);$('endtime').textContent=clips[i].duration.toFixed(2)+'s'}else{$('timeline').max=1;$('endtime').textContent='0s'}$('timeline').disabled=!action;$('play').disabled=!action;$('rewind').disabled=!action;updateTime()}
+function setPlaying(value){
+  isPlaying=value;
+  if(action){
+    if(value&&action.time>=action.getClip().duration-.00001){action.reset().play();configureLoop()}
+    action.paused=!value;
+  }
+  $('play').textContent=value?'❚❚':'▶';
+}
+function configureLoop(){if(action){action.setLoop($('loop').getAttribute('aria-pressed')==='true'?T.LoopRepeat:T.LoopOnce,$('loop').getAttribute('aria-pressed')==='true'?Infinity:1);action.clampWhenFinished=true;}}
+function selectClip(i){
+  if(action)action.stop();action=null;
+  if(clips[i]){action=mixer.clipAction(clips[i]);action.reset().play();configureLoop();action.paused=!isPlaying;action.timeScale=Number($('speed').value);$('timeline').max=Math.max(.001,clips[i].duration);$('endtime').textContent=clips[i].duration.toFixed(2)+'s';mixer.update(0)}
+  else{$('timeline').max=1;$('endtime').textContent='0s'}
+  for(const id of ['timeline','play','rewind','step-back','step-forward','loop','speed'])$(id).disabled=!action;
+  $('motion-buttons').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.clip)===i)));
+  updateTime();
+}
+function seek(time){if(!action)return;setPlaying(false);action.enabled=true;action.time=T.MathUtils.clamp(time,0,action.getClip().duration);mixer.update(0);updateTime()}
 function updateTime(){const duration=action?.getClip().duration||0,time=action?.time||0;$('timeline').value=time;$('time').textContent=time.toFixed(2)+' / '+duration.toFixed(2)+' s'}
 function syncMaterial(){const m=materials[Number($('material').value)];$('material').disabled=!m;$('color').disabled=!m?.color;$('rough').disabled=typeof m?.roughness!=='number';$('metal').disabled=typeof m?.metalness!=='number';$('reset-material').disabled=!m;if(m?.color)$('color').value='#'+m.color.getHexString();if(typeof m?.roughness==='number')$('rough').value=m.roughness;if(typeof m?.metalness==='number')$('metal').value=m.metalness;$('rough-value').textContent=Number($('rough').value).toFixed(2);$('metal-value').textContent=Number($('metal').value).toFixed(2)}
 function slider(title,v,fn,min=0,max=1){const label=document.createElement('label');label.className='range';label.append(document.createTextNode(title));const out=document.createElement('output');out.textContent=v.toFixed(2);label.append(out);const inp=document.createElement('input');Object.assign(inp,{type:'range',min,max,step:.01,value:v});inp.setAttribute('aria-label',title);inp.addEventListener('input',()=>{let x=+inp.value;out.textContent=x.toFixed(2);fn(x)});label.append(inp);return label}
@@ -120,7 +209,14 @@ $('sample').onclick=loadDemo;$('import').onclick=()=>$('files').click();$('files
 $('export').onclick=exportModel;$('png').onclick=()=>{renderer.render(scene,camera);renderer.domElement.toBlob(b=>{if(b){download(b,'character-preview.png');msg('PNG экспортирован')}},'image/png')};$('fit').onclick=fit;$('grid').onclick=e=>{grid.visible=!grid.visible;e.currentTarget.setAttribute('aria-pressed',grid.visible)};$('spin').onclick=e=>{controls.autoRotate=!controls.autoRotate;e.currentTarget.setAttribute('aria-pressed',controls.autoRotate)};
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
 $('material').onchange=syncMaterial;$('color').oninput=e=>materials[+$('material').value]?.color?.set(e.target.value);$('rough').oninput=e=>{const m=materials[+$('material').value];if(m)m.roughness=+e.target.value;$('rough-value').textContent=(+e.target.value).toFixed(2)};$('metal').oninput=e=>{const m=materials[+$('material').value];if(m)m.metalness=+e.target.value;$('metal-value').textContent=(+e.target.value).toFixed(2)};$('reset-material').onclick=()=>{const m=materials[+$('material').value],o=originals.get(m);if(!o)return;if(o.color)m.color.copy(o.color);if(o.roughness!==undefined)m.roughness=o.roughness;if(o.metalness!==undefined)m.metalness=o.metalness;syncMaterial()};
-$('play').onclick=()=>{isPlaying=!isPlaying;if(action)action.paused=!isPlaying;$('play').textContent=isPlaying?'❚❚':'▶'};$('rewind').onclick=()=>{if(action){action.time=0;mixer.update(0);updateTime()}};$('clip').onchange=e=>selectClip(+e.target.value);$('speed').onchange=e=>{if(action)action.timeScale=+e.target.value};$('timeline').oninput=e=>{if(action){action.time=+e.target.value;mixer.update(0);$('time').textContent=action.time.toFixed(2)+' / '+action.getClip().duration.toFixed(2)+' s'}};
+$('play').onclick=()=>setPlaying(!isPlaying);
+$('rewind').onclick=()=>seek(0);
+$('step-back').onclick=()=>seek((action?.time||0)-1/30);
+$('step-forward').onclick=()=>seek((action?.time||0)+1/30);
+$('loop').onclick=e=>{const b=e.currentTarget;b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));if(action){const old=action.time;action.reset().play();configureLoop();action.timeScale=Number($('speed').value);action.time=old;action.paused=!isPlaying;mixer.update(0);updateTime()}};
+$('clip').onchange=e=>selectClip(+e.target.value);
+$('speed').onchange=e=>{if(action)action.timeScale=+e.target.value};
+$('timeline').oninput=e=>seek(+e.target.value);
 const presets={studio:['#60686c',0xffead5,3.8,0x99dbff,2.4,2.2],warm:['#756357',0xffbe83,4.2,0xfedcb6,1.7,1.7],night:['#293a50',0x86b9ff,2.8,0xf3b568,3.1,.7]};
 document.querySelectorAll('[data-light]').forEach(b=>b.onclick=()=>{const p=presets[b.dataset.light];scene.background.set(p[0]);floor.material.color.set(p[0]);$('background').value=p[0];key.color.setHex(p[1]);key.intensity=p[2];rim.color.setHex(p[3]);rim.intensity=p[4];hemi.intensity=p[5];document.querySelectorAll('[data-light]').forEach(x=>x.classList.toggle('active',x===b))});$('exposure').oninput=e=>{renderer.toneMappingExposure=+e.target.value;$('exposure-value').textContent=(+e.target.value).toFixed(2)};$('background').oninput=e=>{scene.background.set(e.target.value);floor.material.color.set(e.target.value)};
 view.addEventListener('dragover',e=>{e.preventDefault();view.style.outline='2px solid #d3b985'});view.addEventListener('dragleave',()=>view.style.outline='');view.addEventListener('drop',e=>{e.preventDefault();view.style.outline='';importFiles(e.dataTransfer.files)});
