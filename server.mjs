@@ -78,6 +78,10 @@ export function createForgeServer({vaultDir=defaultVault,fetchImpl=fetch,root=RO
  async function serve(req,res,pathname){
  const allowed={'/':'index.html','/index.html':'index.html','/studio.css':'studio.css','/studio.js':'studio.js','/character-builder.js':'character-builder.js','/prop-builder.js':'prop-builder.js','/concept.js':'concept.js','/api.js':'api.js','/dictation.js':'dictation.js'};
  let source=allowed[pathname];if(source){let body=await fs.readFile(path.join(root,source));if(source==='index.html'){let html=body.toString('utf8').replace('https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js','/vendor/three/build/three.module.js').replace('https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/','/vendor/three/examples/jsm/');body=Buffer.from(html)}const type=source.endsWith('.html')?'text/html; charset=utf-8':source.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8';res.writeHead(200,{'Content-Type':type});res.end(body);return}
+ // Only bundled decorative GLB assets from the numbered catalogue (no arbitrary paths).
+ if(/^\/assets\/armory\/arm_ref(?:0[1-9]|[1-4][0-9]|5[0-4])\.glb$/.test(pathname)){
+ const body=await fs.readFile(path.join(root,pathname.slice(1))).catch(()=>{throw fail(404,'Модель не найдена.')});
+ res.writeHead(200,{'Content-Type':'model/gltf-binary'});res.end(body);return}
  // Only serve the locally installed Three.js module subtree, never vault data.
  if(pathname.startsWith('/vendor/three/')&&/^\/vendor\/three\/(?:build|examples\/jsm)\/[a-zA-Z0-9._/-]+\.js$/.test(pathname)){
  const base=path.resolve(root,'node_modules','three');const name=path.resolve(base,pathname.slice('/vendor/three/'.length));if(!name.startsWith(base+path.sep))throw fail(404,'Не найдено.');const bytes=await fs.readFile(name).catch(()=>{throw fail(404,'Локальная библиотека Three.js не установлена. Запусти npm install.')});res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});res.end(bytes);return}

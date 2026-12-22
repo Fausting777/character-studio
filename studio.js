@@ -658,6 +658,15 @@ function bindBuilding(){
 
 
 let lastPropSpec={...PROP_PRESETS.bin},lastArmorySpec={...PROP_PRESETS.arm_ref01};
+const BLENDER_MODELS=new Set(['arm_ref01','arm_ref02','arm_ref03','arm_ref04','arm_ref05']);
+async function loadBlenderProp(spec){
+ const path='./assets/armory/'+spec.type+'.glb?v=1';
+ const res=await fetch(path,{credentials:'same-origin'});if(!res.ok)throw Error('Файл Blender пока недоступен');
+ const gltf=await new GLTFLoader().parseAsync(await res.arrayBuffer(),'');
+ const root=gltf.scene;root.name=spec.name;root.scale.multiplyScalar(spec.scale);root.userData.propSpec={...spec,category:PROP_PRESETS[spec.type].category};root.userData.blenderArtwork=true;
+ return{root,spec};
+}
+
 const armoryCategory=k=>typeof k==='string'&&k.startsWith('arm_');
 function readPropForm(){
  return normalizeProp({type:$('prop-type').value,name:$('prop-name').value,scale:$('prop-scale').value,detail:$('prop-detail').checked,main:$('prop-main').value,accent:$('prop-accent').value,trim:$('prop-trim').value});
@@ -673,7 +682,8 @@ function showPropSpec(input){
  $('prop-type').replaceChildren(...Object.values(PROP_PRESETS).filter(o=>o.category===category).map(o=>new Option(o.label,o.type)));
  for(const k of ['type','name','scale','main','accent','trim'])$('prop-'+k).value=p[k];
  $('prop-detail').checked=p.detail;$('prop-scale-value').textContent=Number(p.scale).toFixed(2)+'×';
- $('prop-selected').textContent=PROP_CATEGORIES[category]+' / '+preset.label;$('prop-description').textContent=preset.description;
+ const baked=BLENDER_MODELS.has(p.type);for(const k of ['main','accent','trim','detail'])$('prop-'+k).disabled=baked;
+ $('prop-selected').textContent=PROP_CATEGORIES[category]+' / '+preset.label+(baked?' · BLENDER PBR':'');$('prop-description').textContent=preset.description+(baked?' Обработано в Blender по эскизу Gemini. Материалы и детали редактируются в инспекторе после загрузки.':'');
 }
 function bindProps(){
  const dialog=$('prop-create-dialog');
@@ -689,9 +699,9 @@ function bindProps(){
  $('prop-save').onclick=()=>{const p=readPropForm();download(new Blob([JSON.stringify({version:1,prop:p},null,2)],{type:'application/json'}),p.name.replace(/[^\p{L}\p{N}_-]+/gu,'-')+'-prop.json')};
  $('prop-open').onclick=()=>$('prop-file').click();
  $('prop-file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>100000)throw Error('Слишком большой файл');const json=JSON.parse(await f.text());if(json.version!==1||!json.prop||!Object.hasOwn(PROP_PRESETS,json.prop.type))throw Error('Это не рецепт предмета');showPropSpec(json.prop);$('prop-error').textContent='Рецепт загружен.'}catch(err){$('prop-error').textContent=err.message}};
- $('prop-form').onsubmit=e=>{e.preventDefault();try{const {root,spec}=buildPropGeometry(readPropForm());generation++;setAsset(root,[],spec.name);if(armoryCategory(PROP_PRESETS[spec.type].category))lastArmorySpec=spec;else lastPropSpec=spec;
+ $('prop-form').onsubmit=async e=>{e.preventDefault();const spec=readPropForm(),submit=$('prop-form').querySelector('[type=submit]');let ticket=++generation;submit.disabled=true;try{if(BLENDER_MODELS.has(spec.type))$('prop-error').textContent='Загружаю модель Blender…';const {root}=BLENDER_MODELS.has(spec.type)?await loadBlenderProp(spec):buildPropGeometry(spec);if(ticket!==generation||!dialog.open){dispose(root);return}setAsset(root,[],spec.name);if(armoryCategory(PROP_PRESETS[spec.type].category))lastArmorySpec=spec;else lastPropSpec=spec;
  const dim=new T.Box3().setFromObject(root).getSize(new T.Vector3()).toArray().map(x=>(x*100).toFixed(1)).join(' × ');
- msg('Создан: '+spec.name+' · '+dim+' см · статичный GLB');dialog.close()}catch(err){$('prop-error').textContent='Не удалось построить модель: '+err.message}};
+ msg((root.userData.blenderArtwork?'Blender / Gemini: ':'Создан: ')+spec.name+' · '+dim+' см · статичный GLB');dialog.close()}catch(err){$('prop-error').textContent='Не удалось загрузить модель: '+err.message}finally{submit.disabled=false}};
 }
 
 function loadDemo(){generation++;const {root,clips,parts}=buildSample();setAsset(root,clips,'MILO / 01',true,parts)}
