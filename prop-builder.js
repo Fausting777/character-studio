@@ -238,7 +238,7 @@ export function buildPropGeometry(input){
   };
   if([1,2,5,8,49,54].includes(number)){
    blade(number);
-   if(number===5||number===49){const a=new T.Group();a.name='Первый игровой клинок';while(root.children.length)a.add(root.children[0]);const b=a.clone(true);b.name='Второй игровой клинок';a.position.x=-11;a.rotation.z=-.17;b.position.x=11;b.rotation.z=.17;root.add(a,b)}
+   if(number===5||number===49){const a=new T.Group();a.name='Первый игровой клинок';while(root.children.length)a.add(root.children[0]);const b=a.clone(true);b.name='Второй игровой клинок';a.position.x=-15;a.rotation.z=.13;b.position.x=15;b.rotation.z=-.13;root.add(a,b)}
    return;
   }
   if([3,4,6,7,9,46,47,51,52].includes(number)){
