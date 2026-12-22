@@ -1,4 +1,4 @@
-import {PROP_CATEGORIES,PROP_PRESETS,normalizeProp,buildPropGeometry} from './prop-builder.js?v=0.12.0';
+import {PROP_CATEGORIES,PROP_PRESETS,normalizeProp,buildPropGeometry} from './prop-builder.js?v=0.13.0';
 import {CHARACTER_PRESETS,CHARACTER_LABELS,CHARACTER_DESCRIPTIONS,normalizeSpec,buildCharacterGeometry,BUILDING_PRESETS,normalizeBuilding,buildBuildingGeometry} from './character-builder.js?v=0.8.0';
 import * as T from 'three';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
